@@ -34,6 +34,19 @@ manages the Web MVC, Actuator and test starters, including Spring Framework
 7.1.1, Tomcat 11.0.30 and JUnit Jupiter 6.1.3. The toolchain meets the
 [Spring Boot requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html).
 
+### Run a service locally
+
+Build an individual module with `./mvnw -f <module>/pom.xml clean verify`.
+Run `java -jar <module>/target/<module>-0.1.0-SNAPSHOT.jar`, replacing
+`<module>` in both places. On Windows use `.\mvnw.cmd` for the build.
+Check `GET /actuator/health` on the selected port. No database, broker or
+container runtime is required. The context tests use random ports and
+exclude Mockito because they exercise the real embedded server.
+
+| Module | Default port | Environment override |
+| --- | --- | --- |
+| `link-service` | 8080 | `LINK_SERVICE_PORT` |
+
 ### Data ownership
 
 | Module | Exclusive responsibilities in the MVP |
