@@ -153,20 +153,10 @@ summary logic. Adding application replicas does not remove the shared
 database read cost. Revisit with measured per-code volumes, query plans
 and latency before introducing another persisted representation.
 
-## Planned redirect contract (Phase 4)
+## Redirect contract (Phase 4)
 
-For a successfully resolved request, Link will generate one event. Example
-wire payload (illustrative values only). The transport encoding and mapping
-of the event type to the domain model are decisions for Phase 4:
-
-```json
-{
-  "eventId": "75d70e80-1b71-4d36-b597-41b839d38154",
-  "code": "L9p4aZ91",
-  "eventType": "redirect.requested.v1",
-  "occurredAt": "2026-12-18T12:34:56Z"
-}
-```
+See the [v1 event contract](REDIRECT_EVENT.md) and its canonical fixture.
+The routing key identifies the version. The JSON type is `REDIRECT_REQUESTED`.
 
 The ID identifies the request event across retries. Two requests for the
 same code have separate IDs. The UTC instant records when Link processed the
