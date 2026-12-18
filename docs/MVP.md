@@ -4,8 +4,10 @@ LinkPulse is an original Java backend project for a Docker and Microservices
 bootcamp. The goal is to create short links, resolve them quickly and measure
 redirect requests while keeping analytics processing independent.
 
-**Phase 2:** Link supports creation, retrieval and redirects with PostgreSQL.
-Analytics and message delivery remain planned.
+**Phase 3:** Link supports creation, retrieval and redirects. Analytics
+records events internally and serves statistics from its own PostgreSQL
+database. Real redirects do not populate Analytics yet. Message delivery
+is planned for Phase 4.
 The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
 
 ## MVP HTTP contract
@@ -15,7 +17,7 @@ The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
 | `POST /api/v1/links` | 201 Created with the generated code and short URL | Link |
 | `GET /api/v1/links/{code}` | 200 OK with link details | Link |
 | `GET /r/{code}` | 302 Found with the stored destination in `Location` | Link |
-| `GET /api/v1/analytics/{code}` | 200 OK with the code and recorded redirect count | Analytics |
+| `GET /api/v1/analytics/{code}` | 200 OK with the code, recorded count and latest occurrence | Analytics |
 
 - Accept valid absolute HTTP and HTTPS URLs with a host. Reject missing,
   malformed, relative or unsupported destinations with 400 Bad Request.
@@ -56,6 +58,37 @@ Host nor forwarding headers determine the returned URLs.
 an empty body and `Cache-Control: no-store`. The service never fetches the
 destination. An unknown code returns 404 without a redirect. Publishing
 redirect events belongs to Phase 4.
+
+## Analytics
+
+`GET /api/v1/analytics/a8F2kP7z` returns HTTP 200 with JSON. For example,
+two distinct registered requests with the latest occurrence at 13:30 UTC
+produce:
+
+```json
+{
+  "code": "a8F2kP7z",
+  "totalRedirects": 2,
+  "lastRedirectAt": "2026-12-18T13:30:00Z"
+}
+```
+
+The count is an integer. The time is an ISO 8601 UTC instant. Replaying an
+ID cannot change either field. For a valid code without events, including
+a code differing only in case, the result is HTTP 200 with an explicit null:
+
+```json
+{
+  "code": "A8F2kP7z",
+  "totalRedirects": 0,
+  "lastRedirectAt": null
+}
+```
+
+Codes must contain exactly eight ASCII letters or digits. Malformed code
+segments return 400. Persistence errors return 500 with a generic detail.
+Both use RFC 9457 `application/problem+json` with `type`, `title`, `status`,
+`detail` and `instance`. Analytics has no public event submission route.
 
 ## Destination policy
 
