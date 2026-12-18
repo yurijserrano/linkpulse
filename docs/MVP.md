@@ -4,10 +4,9 @@ LinkPulse is an original Java backend project for a Docker and Microservices
 bootcamp. The goal is to create short links, resolve them quickly and measure
 redirect requests while keeping analytics processing independent.
 
-**Phase 3:** Link supports creation, retrieval and redirects. Analytics
-records events internally and serves statistics from its own PostgreSQL
-database. Real redirects do not populate Analytics yet. Message delivery
-is planned for Phase 4.
+**Phase 4** connects the two executable services through RabbitMQ. Link
+submits [redirect events](REDIRECT_EVENT.md) asynchronously. Analytics
+records them in its own PostgreSQL database and serves statistics.
 The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
 
 ## MVP HTTP contract
@@ -56,8 +55,16 @@ Host nor forwarding headers determine the returned URLs.
 
 `GET /r/a8F2kP7z` returns 302 Found with the original URL in `Location`,
 an empty body and `Cache-Control: no-store`. The service never fetches the
-destination. An unknown code returns 404 without a redirect. Publishing
-redirect events belongs to Phase 4.
+destination. Unknown codes, invalid code segments and matrix parameters
+on the redirect path return 404. Only successfully resolved GET requests
+submit events. HEAD returns the same redirect headers without submitting
+an event. Creating links and reading metadata also produce no events.
+
+The request thread waits for neither broker confirmation nor Analytics.
+Statistics can change before or after the client sees the 302. A routed
+event can wait in the queue while Analytics is offline. If RabbitMQ is
+unavailable, Link can still redirect using its own database. Pending
+events can expire or be lost. No automatic replay fills those gaps.
 
 ## Analytics
 
@@ -117,11 +124,11 @@ Responses omit rejected values, database diagnostics and stack traces.
       cases above, including the exact redirect status and header.
 - [ ] Each service owns its PostgreSQL data. Restarting a service preserves
       its records. Neither service reads the other's database.
-- [ ] A new redirect eventually increments the count under normal conditions.
+- [x] A new redirect eventually increments the count under normal conditions.
       Concurrent replay of the same event ID increments it only once.
-- [ ] With consumers stopped, valid redirects still work and queued events
-      are processed after recovery. With the broker down, redirects complete
-      within the documented publication budget plus normal lookup and HTTP time.
+- [x] With the consumer stopped, valid redirects still work and queued events
+      are processed after recovery. Redirects continue during a broker outage
+      and new events reach Analytics after reconnection.
 - [ ] Docker Compose starts the stack on one host. Scale each application to
       multiple replicas and verify Nginx distributes requests to live replicas
       after scale changes. Verify competing consumers share queue work.

@@ -148,9 +148,8 @@ count separately even when the remaining fields match.
 The caller receives `REGISTERED` or `DUPLICATE` after commit. Failure to
 commit propagates an exception. A caller rollback cannot undo this write.
 Call directly without an outer database transaction where possible to avoid
-holding another connection. A future consumer can acknowledge after a
-successful return. Phase 3 only registers events through the application
-layer and has no transport or public ingestion API.
+holding another connection. The RabbitMQ listener follows this rule.
+There is no public ingestion API.
 
 ### Decision: aggregate the recorded events
 
@@ -190,30 +189,88 @@ The ID identifies the request event across retries. Two requests for the
 same code have separate IDs. The UTC instant records when Link processed the
 request. The event omits destination and client details.
 
-1. Link resolves the code and prepares the 302. Submit publication without
-   blocking to a bounded in-memory worker queue. If full, record the drop
-   and return the redirect. No broker I/O or consumer wait on the HTTP thread.
-2. Target one best-effort attempt with a one-second end-to-end publication
-   deadline from enqueue, including connection, send and confirm. Expire stale
-   work, bound worker capacity and I/O waits, and avoid unbounded retries.
-   Use persistent messages, durable routing and a durable queue. Request
-   publisher confirms and mandatory returns to detect unroutable messages.
-   Record returns, negative confirms, timeouts and failures. A confirm alone
-   does not prove routing or consumption.
-3. Analytics replicas compete on the same queue. Persist each event in a
-   transaction with a database unique constraint on event ID. Use an atomic
-   insert with conflict handling so racing deliveries cannot inflate counts.
-   Count stored rows by code. Acknowledge only after commit, including a
-   confirmed duplicate. A crash between commit and acknowledgement is safe
-   on redelivery.
-4. Limit transient consumer retries with backoff, then dead-letter exhausted
-   or malformed messages for inspection. Avoid immediate requeue loops.
+### Bounded best-effort publication
 
-Consumer downtime allows routed messages to wait in RabbitMQ. Statistics
-are eventually consistent. A process crash before publication, queue
-saturation or broker outage can lose events. A timeout may leave the
-publication outcome unknown. A transactional outbox could improve recovery
-later and is outside the MVP.
+After resolving a valid GET and preparing its 302, Link creates a UUID and
+captures UTC time at microsecond precision. It submits one task without
+waiting for the network. This preserves HTTP availability when the broker
+is down. Neither side can assume which completes first, the HTTP response
+or the database write.
+
+| Resource | Limit per Link process |
+| --- | --- |
+| Dispatcher | One worker, 64 waiting events, immediate rejection on overflow. No caller execution. |
+| Send executor | One worker and one waiting task. A stuck send cannot spawn more workers. |
+| Attempt | One second from submission on a monotonic clock, shared across queue time, send and confirm. No resend. |
+| AMQP connection | 400 ms connect, 500 ms handshake, 500 ms channel RPC, requested heartbeat 10 s. |
+| Channels and network | Four cached channels, 200 ms checkout, one NIO thread, 64 write slots and 100 ms write enqueue timeout. |
+
+A startup connection attempt triggers declarations. Later sends can reconnect.
+The dispatcher skips expired work. The sender rechecks after acquiring a
+channel. The dispatcher requests cancellation on send timeout. These limits
+bound the wait for results, without guaranteeing that in-flight I/O stops
+or that a timed-out message cannot arrive. Serial confirmation limits
+throughput and queued events may expire behind a slow send. A synchronous
+send would move that delay onto every HTTP request.
+
+Link uses persistent JSON, UUID message IDs, mandatory routing and
+[correlated confirms and returns](https://docs.spring.io/spring-amqp/reference/amqp/template.html).
+The Micrometer counter `linkpulse.redirect.publication` distinguishes outcomes.
+
+- `submitted` means local admission. `discarded` counts queue rejections.
+- `routed` requires a broker ACK and no return. It indicates at least one
+  route, without identifying the queue or proving consumption. An
+  `unroutable` return takes precedence over ACK. A negative confirm is `nack`.
+- `expired`, `send-failed`, `interrupted`, `send-timeout` and `confirm-timeout`
+  end the attempt. Workers log unsuccessful outcomes with the event ID.
+  Overflow uses a counter to avoid logging on the request path.
+
+### Consumption and failure policy
+
+One listener per Analytics process consumes raw messages with prefetch four
+and batch size one. It checks content type, routing key and JSON before
+calling the existing service. Spring AMQP AUTO mode acknowledges after the
+listener returns successfully. Broker auto-ack is disabled. There is no
+surrounding transaction. Each REQUIRES_NEW call uses one database connection
+and releases it before retry or acknowledgement. Manual acknowledgements
+would add channel handling without changing this commit boundary.
+
+Both REGISTERED and DUPLICATE complete successfully. A crash after commit
+and before acknowledgement can cause redelivery. The primary key makes
+that replay safe. The `linkpulse.redirect.consumption` counter records
+registration, duplicates, retries and rejection reasons.
+
+- Retry transient data access, resource or transaction creation failures
+  and SQLSTATE classes 08, 40, 53 or 57P01–57P03. Allow three attempts per
+  delivery, waiting 100 then 200 ms outside the transaction. Pool acquisition
+  and PostgreSQL connection timeouts are two seconds each, socket timeout
+  five seconds. Backoff occupies the single consumer but needs no retry queues.
+- Reject malformed, unsupported, invalid or permanently failing deliveries
+  immediately. Reject exhausted or interrupted attempts too. No immediate
+  requeue. Use the dead-letter route above and log reasons without payloads.
+  Broker connection recovery is separate, with a five-second listener
+  recovery interval.
+
+### Availability and verification
+
+Statistics are eventually consistent. Routed requests can accumulate during
+consumer downtime. Saturation, process termination and broker outages can
+lose requests. Reconnection enables new sends without replaying lost work.
+There is no exactly-once delivery or guaranteed delivery across failures.
+A transactional outbox remains future work. Both aggregate Actuator health
+checks include RabbitMQ. A DOWN result can coexist with working HTTP routes
+and should be interpreted separately from process liveness.
+
+After either full build, with Docker running and JAVA_HOME pointing to JDK
+21, run `pwsh -NoProfile -File scripts/verify-messaging.ps1` from the root
+on Windows with PowerShell 7.5 or newer. The script starts both JARs on
+loopback, each with a separate temporary PostgreSQL container. It creates
+an isolated management broker and an extra test binding to compare the
+actual event time against the API. Bounded checks cover a backlog before
+Analytics starts, exact 302 destinations, exclusion of non-redirects,
+counts, duplicate acknowledgements and broker stop/start. It stops its
+processes and containers on exit. Logs remain under each module's target
+directory until the next clean.
 
 ## Scaling and availability
 
