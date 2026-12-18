@@ -4,7 +4,7 @@ LinkPulse is an original Java backend project for a Docker and Microservices
 bootcamp. The goal is to create short links, resolve them quickly and measure
 redirect requests while keeping analytics processing independent.
 
-**Phase 2 progress:** Link supports creation and retrieval with PostgreSQL.
+**Phase 2:** Link supports creation, retrieval and redirects with PostgreSQL.
 Analytics and message delivery remain planned.
 The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
 
@@ -49,6 +49,13 @@ Configure `LINK_PUBLIC_BASE_URL` with the externally visible HTTP(S) base,
 including any proxy prefix and excluding queries and fragments. It defaults
 to `http://localhost:8080`. Set it separately when changing ports. Neither
 Host nor forwarding headers determine the returned URLs.
+
+## Redirects
+
+`GET /r/a8F2kP7z` returns 302 Found with the original URL in `Location`,
+an empty body and `Cache-Control: no-store`. The service never fetches the
+destination. An unknown code returns 404 without a redirect. Publishing
+redirect events belongs to Phase 4.
 
 ## Destination policy
 

@@ -64,6 +64,26 @@ class LinkApiTests {
     }
 
     @Test
+    void redirectsWithoutRewritingOrCachingTheDestination() throws Exception {
+        String url = "https://EXAMPLE.org:8443/a/../b/%2f?q=first+value&q=x%26y#part%20one";
+        var created = post("{\"url\":\"" + url + "\"}");
+        String code = json.readTree(created.body()).get("code").asString();
+
+        var response = get("/r/" + code);
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.headers().firstValue("Location")).contains(url);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(response.body()).isEmpty();
+    }
+
+    @Test
+    void unknownCodeHasNoRedirectLocation() throws Exception {
+        var response = get("/r/Unknown2");
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.headers().firstValue("Location")).isEmpty();
+    }
+
+    @Test
     void unknownMetadataReturnsNotFound() throws Exception {
         assertThat(get(LINKS + "/Unknown1").statusCode()).isEqualTo(404);
     }

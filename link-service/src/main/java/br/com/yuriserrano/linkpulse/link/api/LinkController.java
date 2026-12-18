@@ -9,6 +9,7 @@ import br.com.yuriserrano.linkpulse.link.service.LinkService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,6 +44,15 @@ public class LinkController {
     @GetMapping("/api/v1/links/{code}")
     public LinkResponse get(@PathVariable String code) {
         return response(requireLink(code));
+    }
+
+    @GetMapping("/r/{code}")
+    public ResponseEntity<Void> redirect(@PathVariable String code) {
+        Link link = requireLink(code);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(link.getDestinationUrl()))
+                .cacheControl(CacheControl.noStore())
+                .build();
     }
 
     private Link requireLink(String code) {
