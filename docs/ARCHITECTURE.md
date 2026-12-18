@@ -1,6 +1,6 @@
 # LinkPulse architecture
 
-Phase 2 implements Link HTTP operations and Link persistence. The following diagram
+Each application owns a separate PostgreSQL database. The following diagram
 shows the **target MVP**, including infrastructure and routes for later phases.
 See the [MVP checklist](MVP.md) for observable behavior.
 
@@ -24,8 +24,8 @@ module. Neither application depends on the other's classes or credentials.
 ### Build baseline
 
 Use JDK 21 and run `mvn clean verify` or `./mvnw clean verify`
-(PowerShell: `.\mvnw.cmd clean verify`). The root and Link builds need a
-running Docker Engine. Testcontainers starts a temporary PostgreSQL database.
+(PowerShell: `.\mvnw.cmd clean verify`). Verification requires a running
+Docker Engine. Testcontainers starts a separate database for each service.
 The [Maven Wrapper](https://maven.apache.org/wrapper/) 3.3.4 scripts pin
 [Maven 3.9.16](https://maven.apache.org/docs/3.9.16/release-notes.html) and
 verify the distribution checksum on download. The first build needs network
@@ -42,11 +42,16 @@ Build a module with `mvn -f <module>/pom.xml clean verify` or
 `./mvnw -f <module>/pom.xml clean verify`.
 Run `java -jar <module>/target/<module>-0.1.0-SNAPSHOT.jar`, replacing
 `<module>` in both places. On Windows use `.\mvnw.cmd` for the build.
-Check `GET /actuator/health` on the selected port. Analytics still runs
-without infrastructure. Link requires its own PostgreSQL database. Provide
-`LINK_DB_URL` (a JDBC URL such as `jdbc:postgresql://localhost:5432/links`),
-`LINK_DB_USERNAME` and `LINK_DB_PASSWORD` through the process environment.
-The database role needs permission to apply migrations in its own schema.
+Check `GET /actuator/health` on the selected port. Run PostgreSQL through
+Docker. Supply a separate database and role to each process through the
+environment. Grant each role access only to its own database, including
+permission to migrate its schema.
+
+| Module | JDBC URL example | Credentials |
+| --- | --- | --- |
+| Link | `LINK_DB_URL=jdbc:postgresql://localhost:5432/links` | `LINK_DB_USERNAME`, `LINK_DB_PASSWORD` |
+| Analytics | `ANALYTICS_DB_URL=jdbc:postgresql://localhost:5433/analytics` | `ANALYTICS_DB_USERNAME`, `ANALYTICS_DB_PASSWORD` |
+
 Boot manages Spring Data JPA, the PostgreSQL driver and Flyway including
 the PostgreSQL module. Tests use a Spring-managed Testcontainers instance
 of `postgres:17.12-alpine` shared by the cached application context.
@@ -91,6 +96,16 @@ an eight-character case-sensitive ASCII alphanumeric code, the domain type
 Analytics retains that identity on retry. The timestamp represents when
 Link processed the request, independent of when Analytics receives it.
 A request gives no evidence that the destination was visited.
+
+### Independent storage
+
+Flyway migration `V1__create_redirect_events.sql` creates `redirect_events`.
+The UUID `event_id` is the primary key. The required `code` uses varchar(8),
+the C collation and an ASCII format check. The required `occurred_at` uses
+timestamptz with PostgreSQL microsecond precision. No processing clock
+supplies a default. Every row represents the single supported event type,
+so no type discriminator is needed. There is no link foreign key or lookup.
+Hibernate validates the mapping. Analytics can start with Link offline.
 
 ## Planned redirect contract (Phase 4)
 
