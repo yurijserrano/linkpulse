@@ -4,6 +4,10 @@ Each application owns a separate PostgreSQL database. The following diagram
 shows the **target MVP**, including infrastructure and routes for later phases.
 See the [MVP checklist](MVP.md) for observable behavior.
 
+The [current Compose stack](DOCKER.md) runs one container per application,
+two private PostgreSQL instances and one RabbitMQ broker. Clients use
+loopback ports directly. Nginx and replicas remain planned for Phase 6.
+
 ```mermaid
 flowchart LR
     Client --> N[Nginx]
