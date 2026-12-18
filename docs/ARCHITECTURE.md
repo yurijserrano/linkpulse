@@ -107,6 +107,23 @@ supplies a default. Every row represents the single supported event type,
 so no type discriminator is needed. There is no link foreign key or lookup.
 Hibernate validates the mapping. Analytics can start with Link offline.
 
+### Registration and commit boundary
+
+Call `AnalyticsService.register` through the Spring service bean. It runs
+an independent transaction and attempts one insert with
+`ON CONFLICT (event_id) DO NOTHING`. The primary key arbitrates races even
+across separate processes. The first committed row wins. A repeated ID
+returns `DUPLICATE` even if its code or time differs. Analytics neither
+overwrites the original nor counts the conflicting payload. Different IDs
+count separately even when the remaining fields match.
+
+The caller receives `REGISTERED` or `DUPLICATE` after commit. Failure to
+commit propagates an exception. A caller rollback cannot undo this write.
+Call directly without an outer database transaction where possible to avoid
+holding another connection. A future consumer can acknowledge after a
+successful return. Phase 3 only registers events through the application
+layer and has no transport or public ingestion API.
+
 ## Planned redirect contract (Phase 4)
 
 For a successfully resolved request, Link will generate one event. Example
