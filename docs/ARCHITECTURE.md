@@ -83,10 +83,20 @@ draw. After five total attempts, allocation fails. Other database errors
 abort the transaction. A successful insertion reads back the stored row,
 including the database timestamp. There is no update operation.
 
-## Planned redirect contract
+## Analytics event model (Phase 3)
+
+Analytics models a valid redirect request with a producer-supplied UUID,
+an eight-character case-sensitive ASCII alphanumeric code, the domain type
+`REDIRECT_REQUESTED` and an `Instant` for the occurrence. All are required.
+Analytics retains that identity on retry. The timestamp represents when
+Link processed the request, independent of when Analytics receives it.
+A request gives no evidence that the destination was visited.
+
+## Planned redirect contract (Phase 4)
 
 For a successfully resolved request, Link will generate one event. Example
-wire payload (illustrative values):
+wire payload (illustrative values only). The transport encoding and mapping
+of the event type to the domain model are decisions for Phase 4:
 
 ```json
 {
