@@ -28,6 +28,18 @@ The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
   Analytics cannot distinguish a new link from an unknown code, delayed
   processing or lost events. It reads only its own data.
 
+## Destination policy
+
+The MVP accepts up to 2,048 ASCII characters, a product limit that keeps
+storage and redirect headers bounded. Send international names as Punycode
+and encode non-ASCII path, query and fragment data with percent escapes.
+Use an absolute HTTP(S) URI with a syntactically valid host, DNS labels up
+to 63 characters and name up to 253 characters excluding a trailing dot.
+IPv4 and bracketed IPv6 literals are supported. Scoped IPv6, credentials,
+whitespace and empty ports are rejected. Explicit ports must be 1–65535.
+No trimming, rewriting, DNS resolution or destination requests occur.
+Syntax checks cannot establish that a destination is safe or reachable.
+
 ## MVP acceptance checklist
 
 - [ ] Automated tests and manual HTTP checks demonstrate all success and error
