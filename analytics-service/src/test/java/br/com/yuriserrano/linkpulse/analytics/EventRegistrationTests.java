@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import br.com.yuriserrano.linkpulse.analytics.domain.RedirectRequestEvent;
+import br.com.yuriserrano.linkpulse.analytics.domain.RedirectStatistics;
 import br.com.yuriserrano.linkpulse.analytics.domain.ShortCode;
 import br.com.yuriserrano.linkpulse.analytics.service.AnalyticsService;
 import br.com.yuriserrano.linkpulse.analytics.service.AnalyticsService.Registration;
@@ -74,6 +75,7 @@ class EventRegistrationTests {
         assertThat(results).containsOnlyOnce(REGISTERED).containsOnly(REGISTERED, DUPLICATE);
         assertThat(stored(event.eventId())).isEqualTo(event);
         assertThat(count("Race0001")).isOne();
+        assertThat(analytics.statistics(event.code())).isEqualTo(new RedirectStatistics(1, OCCURRED));
     }
 
     @Test
@@ -92,6 +94,8 @@ class EventRegistrationTests {
                 .toList();
         assertThat(race(events)).hasSize(8).containsOnly(REGISTERED);
         assertThat(count("Race0004")).isEqualTo(8);
+        assertThat(analytics.statistics(new ShortCode("Race0004")))
+                .isEqualTo(new RedirectStatistics(8, OCCURRED.plusSeconds(7)));
     }
 
     private List<Registration> race(List<RedirectRequestEvent> events) throws Exception {

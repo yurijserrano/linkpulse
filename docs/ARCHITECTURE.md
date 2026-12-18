@@ -124,6 +124,35 @@ holding another connection. A future consumer can acknowledge after a
 successful return. Phase 3 only registers events through the application
 layer and has no transport or public ingestion API.
 
+### Decision: aggregate the recorded events
+
+Retain the proposed single-query approach for this local MVP. Analytics
+calculates both values from the same database snapshot:
+
+```sql
+SELECT COUNT(*), MAX(occurred_at)
+FROM redirect_events
+WHERE code = :code
+```
+
+The result maps to a Java `long` and a nullable `Instant`. A valid code
+without rows yields zero and null. Out-of-order arrivals cannot move the
+maximum backward. Writers that commit after the query snapshot become
+visible on a later read. The primary key prevents duplicate contributions.
+
+| Option | Reads | Concurrent writes and maintenance |
+| --- | --- | --- |
+| Selected: aggregate events | One statement with no summary drift. Exact counting requires work proportional to the matching history, potentially more with a table scan. | A single insert maintains the event row and indexes. Replicas share the same uniqueness constraint. No summary to rebuild. |
+| Alternative: summary row per code | A keyed read could avoid recounting long histories. | Keep the same event table for idempotency. Only a successful insert may increment the counter and advance the maximum, in the same transaction. Popular codes contend on a shared row. Add storage, migration, backfill and reconciliation logic. |
+
+The B-tree on `(code, occurred_at)` places matching codes together and
+contains the timestamp needed by the aggregate. It costs storage and
+index maintenance on writes. PostgreSQL chooses the actual access path.
+There is no measured workload or latency target justifying the extra
+summary logic. Adding application replicas does not remove the shared
+database read cost. Revisit with measured per-code volumes, query plans
+and latency before introducing another persisted representation.
+
 ## Planned redirect contract (Phase 4)
 
 For a successfully resolved request, Link will generate one event. Example
