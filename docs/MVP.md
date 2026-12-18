@@ -4,11 +4,11 @@ LinkPulse is an original Java backend project for a Docker and Microservices
 bootcamp. The goal is to create short links, resolve them quickly and measure
 redirect requests while keeping analytics processing independent.
 
-**Phase 1 scope:** establish two executable applications, their build and
-context tests. All product behavior and deployment components below are planned.
+**Phase 2 progress:** Link supports creation and retrieval with PostgreSQL.
+Analytics and message delivery remain planned.
 The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
 
-## Planned HTTP contract
+## MVP HTTP contract
 
 | Request | Expected success | Owner |
 | --- | --- | --- |
@@ -27,6 +27,28 @@ The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
 - Return 200 with a zero count for any well-formed code with no events.
   Analytics cannot distinguish a new link from an unknown code, delayed
   processing or lost events. It reads only its own data.
+
+## Link metadata
+
+Send JSON to `POST /api/v1/links`, for example `{"url":"https://github.com"}`.
+Each successful request creates an independent link, even for a repeated
+destination. The 201 response identifies the metadata resource in
+`Location`, for example `http://localhost:8080/api/v1/links/a8F2kP7z`.
+The response body and the subsequent GET representation have this shape:
+
+```json
+{
+  "code": "a8F2kP7z",
+  "url": "https://github.com",
+  "shortUrl": "http://localhost:8080/r/a8F2kP7z",
+  "createdAt": "2026-12-18T14:30:00Z"
+}
+```
+
+Configure `LINK_PUBLIC_BASE_URL` with the externally visible HTTP(S) base,
+including any proxy prefix and excluding queries and fragments. It defaults
+to `http://localhost:8080`. Set it separately when changing ports. Neither
+Host nor forwarding headers determine the returned URLs.
 
 ## Destination policy
 
