@@ -25,7 +25,8 @@ module. Neither application depends on the other's classes or credentials.
 
 Use JDK 21 and run `mvn clean verify` or `./mvnw clean verify`
 (PowerShell: `.\mvnw.cmd clean verify`). Verification requires a running
-Docker Engine. Testcontainers starts a separate database for each service.
+Docker Engine. Testcontainers starts a separate database and RabbitMQ
+broker for each service's test context.
 The [Maven Wrapper](https://maven.apache.org/wrapper/) 3.3.4 scripts pin
 [Maven 3.9.16](https://maven.apache.org/docs/3.9.16/release-notes.html) and
 verify the distribution checksum on download. The first build needs network
@@ -60,6 +61,33 @@ of `postgres:17.12-alpine` shared by the cached application context.
 | --- | --- | --- |
 | `link-service` | 8080 | `LINK_SERVICE_PORT` |
 | `analytics-service` | 8081 | `ANALYTICS_SERVICE_PORT` |
+
+### RabbitMQ setup
+
+Both services use the Boot 4.2.1 RabbitMQ starter (Spring AMQP 4.2.1,
+AMQP 0-9-1 Java client 5.37.1). Tests use Testcontainers RabbitMQ 2.0.5
+and the official `rabbitmq:4.4.2-management-alpine` image. Set
+`RABBITMQ_USERNAME` and `RABBITMQ_PASSWORD` for a provisioned account.
+Set `RABBITMQ_HOST` (default localhost), `RABBITMQ_PORT` (5672) and
+`RABBITMQ_VHOST` (/) for each process. Use the same virtual host and
+grant topology configuration permissions in addition to appropriate
+read/write permissions.
+
+Both applications declare identical durable direct exchanges and durable,
+non-exclusive queues with Spring RabbitAdmin when their connections open
+or reopen. This small duplication lets either application start first.
+Deployment must keep names and queue arguments compatible. Provisioning
+only from the consumer would leave early sends without a binding.
+
+| Direct exchange | Routing key | Destination queue |
+| --- | --- | --- |
+| `linkpulse.events` | `redirect.requested.v1` | `linkpulse.analytics.redirect.requests.v1` |
+| `linkpulse.events.dead` | `redirect.requested.v1` | `linkpulse.analytics.redirect.requests.v1.dead` |
+
+The main queue dead-letters rejected messages to the second exchange
+with the fixed v1 key. No automatic route back exists. Inspect the dead
+queue before any manual replay. Monitor its size and broker disk capacity.
+There is no multi-node failover or guaranteed dead-letter transfer.
 
 ### Data ownership
 

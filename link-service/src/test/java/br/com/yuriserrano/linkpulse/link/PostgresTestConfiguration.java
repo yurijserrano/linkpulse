@@ -11,9 +11,18 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
 
 @TestConfiguration(proxyBeanMethods = false)
 class PostgresTestConfiguration {
+
+    @Bean
+    @ServiceConnection
+    RabbitMQContainer rabbit() {
+        return new RabbitMQContainer("rabbitmq:4.4.2-management-alpine")
+                .withAdminUser("linkpulse_test")
+                .withAdminPassword(java.util.UUID.randomUUID().toString());
+    }
 
     @Bean
     DynamicPropertyRegistrar publicBase() {
