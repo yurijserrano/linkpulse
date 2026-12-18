@@ -46,6 +46,7 @@ exclude Mockito because they exercise the real embedded server.
 | Module | Default port | Environment override |
 | --- | --- | --- |
 | `link-service` | 8080 | `LINK_SERVICE_PORT` |
+| `analytics-service` | 8081 | `ANALYTICS_SERVICE_PORT` |
 
 ### Data ownership
 

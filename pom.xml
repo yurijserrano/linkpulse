@@ -18,6 +18,7 @@
 
     <modules>
         <module>link-service</module>
+        <module>analytics-service</module>
     </modules>
 
     <properties>
