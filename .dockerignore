@@ -1,0 +1,16 @@
+# Only Maven inputs and application sources belong in the build context.
+**
+!mvnw
+!.mvn/wrapper/maven-wrapper.properties
+!pom.xml
+!link-service/pom.xml
+!analytics-service/pom.xml
+!link-service/src/main/**
+!analytics-service/src/main/**
+**/.env*
+**/target
+**/*.log
+**/*.tmp
+**/.idea
+**/.vscode
+**/.git
