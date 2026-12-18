@@ -21,6 +21,21 @@ The root Maven POM aggregates builds and manages dependencies. Each child
 produces its own executable JAR. There is no shared domain or persistence
 module. Neither application depends on the other's classes or credentials.
 
+### Phase 1 build baseline
+
+Use JDK 21 and run `./mvnw clean verify` (PowerShell: `.\mvnw.cmd clean verify`).
+The [Maven Wrapper](https://maven.apache.org/wrapper/) 3.3.4 scripts pin
+[Maven 3.9.16](https://maven.apache.org/docs/3.9.16/release-notes.html) and
+verify the distribution checksum on download. The first build needs network
+access for Maven and dependencies.
+
+The [Spring Boot 4.2.1 parent](https://spring.io/blog/2026/12/17/spring-boot-4-2-1-available-now/)
+manages the Web MVC, Actuator and test starters, including Spring Framework
+7.1.1, Tomcat 11.0.30 and JUnit Jupiter 6.1.3. The toolchain meets the
+[Spring Boot requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html).
+
+### Data ownership
+
 | Module | Exclusive responsibilities in the MVP |
 | --- | --- |
 | `link-service` | Validate destinations, allocate unique codes, store and retrieve links, resolve redirects and publish events. Enforce code uniqueness in the links database. |
