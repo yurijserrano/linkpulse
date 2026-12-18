@@ -1,0 +1,25 @@
+# Maven outputs
+target/
+dependency-reduced-pom.xml
+
+# Local editors and operating systems
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db
+
+# Local configuration and diagnostics
+.env
+.env.*
+!.env.example
+*.log
+hs_err_pid*
+
+# Local continuity notes
+/ROADMAP.md
+/PROJECT_STATUS.md
+/METHODOLOGY.md
