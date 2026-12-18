@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 public class LinkController {
@@ -56,7 +55,7 @@ public class LinkController {
     }
 
     private Link requireLink(String code) {
-        return links.find(code).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return links.find(code).orElseThrow(LinkNotFoundException::new);
     }
 
     private LinkResponse response(Link link) {

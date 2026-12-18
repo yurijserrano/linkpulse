@@ -7,9 +7,16 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -29,6 +36,14 @@ class LinkApiTests {
 
     @LocalServerPort
     private int port;
+
+    @Autowired
+    private PostgresTestConfiguration.ScriptedCodes codes;
+
+    @AfterEach
+    void clearCodes() {
+        codes.use();
+    }
 
     @AfterAll
     static void closeClient() {
@@ -56,6 +71,24 @@ class LinkApiTests {
     }
 
     @Test
+    void concurrentPostsResolveAForcedCollisionWithoutLosingEitherDestination() throws Exception {
+        codes.use("Post0001", "Post0001", "Post0002");
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> post("{\"url\":\"https://example.org/a\"}"));
+            var second = executor.submit(() -> post("{\"url\":\"https://example.org/b\"}"));
+            var a = first.get(15, TimeUnit.SECONDS);
+            var b = second.get(15, TimeUnit.SECONDS);
+            assertThat(a.statusCode()).isEqualTo(201);
+            assertThat(b.statusCode()).isEqualTo(201);
+            String codeA = json.readTree(a.body()).get("code").asString();
+            String codeB = json.readTree(b.body()).get("code").asString();
+            assertThat(List.of(codeA, codeB)).containsExactlyInAnyOrder("Post0001", "Post0002");
+            assertThat(get("/r/" + codeA).headers().firstValue("Location")).contains("https://example.org/a");
+            assertThat(get("/r/" + codeB).headers().firstValue("Location")).contains("https://example.org/b");
+        }
+    }
+
+    @Test
     void sameDestinationCanHaveIndependentCodes() throws Exception {
         String payload = "{\"url\":\"https://example.org/repeat\"}";
         String first = json.readTree(post(payload).body()).get("code").asString();
@@ -79,18 +112,62 @@ class LinkApiTests {
     @Test
     void unknownCodeHasNoRedirectLocation() throws Exception {
         var response = get("/r/Unknown2");
-        assertThat(response.statusCode()).isEqualTo(404);
+        assertProblem(response, 404, "/r/Unknown2");
         assertThat(response.headers().firstValue("Location")).isEmpty();
     }
 
     @Test
     void unknownMetadataReturnsNotFound() throws Exception {
-        assertThat(get(LINKS + "/Unknown1").statusCode()).isEqualTo(404);
+        assertProblem(get(LINKS + "/Unknown1"), 404, LINKS + "/Unknown1");
     }
 
     @Test
     void rejectsUnsupportedDestination() throws Exception {
-        assertThat(post("{\"url\":\"ftp://example.org\"}").statusCode()).isEqualTo(400);
+        assertProblem(post("{\"url\":\"ftp://example.org\"}"), 400, LINKS);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "null", "{", "[]", "{}", "{\"url\":null}", "{\"url\":\" \"}",
+            "{\"url\":[]}", "{\"url\":123}", "{\"url\":\"https://example.org\"} {}"})
+    void rejectsMissingOrMalformedInput(String body) throws Exception {
+        assertProblem(post(body), 400, LINKS);
+    }
+
+    @Test
+    void invalidDestinationDoesNotLeakCredentials() throws Exception {
+        var response = post("{\"url\":\"https://user:secret@example.org\"}");
+        assertProblem(response, 400, LINKS);
+        assertThat(response.body()).doesNotContain("secret", "user", "example.org");
+    }
+
+    @Test
+    void returnsServiceUnavailableWhenAllCodesCollide() throws Exception {
+        codes.use("Busy0001");
+        var created = post("{\"url\":\"https://example.org/original\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        codes.use("Busy0001", "Busy0001", "Busy0001", "Busy0001", "Busy0001");
+        assertProblem(post("{\"url\":\"https://example.org/new\"}"), 503, LINKS);
+        assertThat(get("/r/Busy0001").headers().firstValue("Location")).contains("https://example.org/original");
+    }
+
+    @Test
+    void hidesInternalDatabaseErrors() throws Exception {
+        codes.use("bad!");
+        var response = post("{\"url\":\"https://example.org/private\"}");
+        assertProblem(response, 500, LINKS);
+        assertThat(response.body()).doesNotContain("links_code_format", "bad!", "example.org", "INSERT", "SQL");
+    }
+
+    private void assertProblem(HttpResponse<String> response, int status, String path) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        JsonNode body = json.readTree(response.body());
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("type", "title", "status", "detail", "instance");
+        assertThat(body.get("type").asString()).isEqualTo("about:blank");
+        assertThat(body.get("status").asInt()).isEqualTo(status);
+        assertThat(body.get("title").asString()).isNotBlank();
+        assertThat(body.get("detail").asString()).isNotBlank();
+        assertThat(body.get("instance").asString()).isEqualTo(path);
     }
 
     private HttpResponse<String> post(String body) throws IOException, InterruptedException {

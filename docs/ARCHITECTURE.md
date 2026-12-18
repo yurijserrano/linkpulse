@@ -1,6 +1,6 @@
 # LinkPulse architecture
 
-Phase 1 defines the build and application boundaries. The following diagram
+Phase 2 implements Link HTTP operations and Link persistence. The following diagram
 shows the **target MVP**, including infrastructure and routes for later phases.
 See the [MVP checklist](MVP.md) for observable behavior.
 
@@ -91,7 +91,7 @@ wire payload (illustrative values):
 ```json
 {
   "eventId": "75d70e80-1b71-4d36-b597-41b839d38154",
-  "code": "L9p4aZ",
+  "code": "L9p4aZ91",
   "eventType": "redirect.requested.v1",
   "occurredAt": "2026-12-18T12:34:56Z"
 }

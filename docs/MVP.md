@@ -69,6 +69,15 @@ whitespace and empty ports are rejected. Explicit ports must be 1–65535.
 No trimming, rewriting, DNS resolution or destination requests occur.
 Syntax checks cannot establish that a destination is safe or reachable.
 
+## Link errors
+
+Link endpoints use RFC 9457 `application/problem+json` with `type`,
+`title`, `status`, `detail` and `instance`. The type is `about:blank`.
+Missing input, malformed JSON and invalid destinations return 400.
+Unknown codes return 404. Five consecutive code conflicts return 503.
+An unexpected persistence failure returns 500 with a generic detail.
+Responses omit rejected values, database diagnostics and stack traces.
+
 ## MVP acceptance checklist
 
 - [ ] Automated tests and manual HTTP checks demonstrate all success and error
