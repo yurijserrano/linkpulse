@@ -1,0 +1,106 @@
+x-messaging: &messaging
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?Set RABBITMQ_USERNAME}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+  RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
+
+x-database-health: &database-health
+  test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+  interval: 10s
+  timeout: 5s
+  start_period: 20s
+  retries: 5
+
+services:
+  link-service:
+    build:
+      context: .
+      dockerfile: link-service/Dockerfile
+    environment:
+      <<: *messaging
+      JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=2"
+      LINK_DB_URL: jdbc:postgresql://links-db:5432/${LINK_DB_NAME:-links}
+      LINK_DB_USERNAME: ${LINK_DB_USERNAME:?Set LINK_DB_USERNAME}
+      LINK_DB_PASSWORD: ${LINK_DB_PASSWORD:?Set LINK_DB_PASSWORD}
+      LINK_PUBLIC_BASE_URL: ${LINK_PUBLIC_BASE_URL:-http://127.0.0.1:${LINK_HTTP_PORT:-8080}}
+    ports:
+      - "127.0.0.1:${LINK_HTTP_PORT:-8080}:8080"
+    networks: [links, messaging]
+    depends_on:
+      links-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  analytics-service:
+    build:
+      context: .
+      dockerfile: analytics-service/Dockerfile
+    environment:
+      <<: *messaging
+      JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=2"
+      ANALYTICS_DB_URL: jdbc:postgresql://analytics-db:5432/${ANALYTICS_DB_NAME:-analytics}
+      ANALYTICS_DB_USERNAME: ${ANALYTICS_DB_USERNAME:?Set ANALYTICS_DB_USERNAME}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Set ANALYTICS_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${ANALYTICS_HTTP_PORT:-8081}:8081"
+    networks: [analytics, messaging]
+    depends_on:
+      analytics-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  links-db:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: ${LINK_DB_NAME:-links}
+      POSTGRES_USER: ${LINK_DB_USERNAME:?Set LINK_DB_USERNAME}
+      POSTGRES_PASSWORD: ${LINK_DB_PASSWORD:?Set LINK_DB_PASSWORD}
+    volumes:
+      - links-data:/var/lib/postgresql/data
+    networks: [links]
+    healthcheck: *database-health
+
+  analytics-db:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: ${ANALYTICS_DB_NAME:-analytics}
+      POSTGRES_USER: ${ANALYTICS_DB_USERNAME:?Set ANALYTICS_DB_USERNAME}
+      POSTGRES_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Set ANALYTICS_DB_PASSWORD}
+    volumes:
+      - analytics-data:/var/lib/postgresql/data
+    networks: [analytics]
+    healthcheck: *database-health
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?Set RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+    ports:
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    networks: [messaging]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_listener", "5672"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 5
+
+networks:
+  links:
+    internal: true
+  analytics:
+    internal: true
+  messaging:
+
+volumes:
+  links-data:
+  analytics-data:
+  rabbit-data:
