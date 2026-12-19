@@ -29,19 +29,20 @@ function Wait-Condition([string]$Description, [scriptblock]$Check, [int]$Seconds
     throw "Deadline exceeded: $Description"
 }
 
-function Get-Health([string]$Base, [string]$Group = '') {
-    $result = Invoke-RestMethod "$Base/actuator/health$Group" -TimeoutSec 6 -SkipHttpErrorCheck
-    return $result.status
+function Get-Health([string]$Service, [string]$Group = '') {
+    $port = if ($Service -eq 'link-service') { 8080 } else { 8081 }
+    $body = Invoke-Stack exec -T $Service curl -sS --max-time 6 "http://127.0.0.1:$port/actuator/health$Group"
+    return ($body | ConvertFrom-Json).status
 }
 
-function Assert-Health([string]$Base, [string]$Broker) {
+function Assert-Health([string]$Service, [string]$Broker) {
     # Each application reconnects independently of the broker's own health check.
-    Wait-Condition "$Base broker health $Broker" {
-        (Get-Health $Base '/broker') -eq $Broker
+    Wait-Condition "$Service broker health $Broker" {
+        (Get-Health $Service '/broker') -eq $Broker
     }
     foreach ($group in '/liveness', '/readiness', '/database', '/broker', '') {
         $expected = if ($group -in '/broker','') { $Broker } else { 'UP' }
-        if ((Get-Health $Base $group) -ne $expected) { throw "Expected $Base health$group $expected" }
+        if ((Get-Health $Service $group) -ne $expected) { throw "Expected $Service health$group $expected" }
     }
 }
 
@@ -54,8 +55,24 @@ function Wait-Queue([int]$Ready, [int]$Consumers) {
     Write-Host "Durable queue ready=$Ready consumers=$Consumers unacknowledged=0"
 }
 
+function Wait-Gateway {
+    Wait-Condition 'gateway routing to both services' {
+        foreach ($path in 'api/v1/links/Unknown1','api/v1/analytics/Unknown1') {
+            $response = Invoke-WebRequest "$gateway/$path" -TimeoutSec 5 -SkipHttpErrorCheck
+            if ($response.StatusCode -in 502,503,504) {
+                Write-Host "Transient HTTP $($response.StatusCode) for $path"
+                return $false
+            }
+            if ($path.Contains('/analytics/')) { return $response.StatusCode -eq 200 }
+            if ($response.StatusCode -ne 404 -or $response.Headers['Content-Type'] -notlike 'application/problem+json*') {
+                throw 'Unexpected Link response'
+            }
+        }
+    }
+}
+
 function Assert-Redirect {
-    $response = $client.GetAsync("$link/r/$code").GetAwaiter().GetResult()
+    $response = $client.GetAsync("$gateway/r/$code").GetAwaiter().GetResult()
     try {
         if ([int]$response.StatusCode -ne 302 -or $response.Headers.Location.OriginalString -cne $destination) {
             throw 'Unexpected redirect'
@@ -66,14 +83,14 @@ function Assert-Redirect {
 }
 
 function Assert-Metadata {
-    $data = Invoke-RestMethod "$link/api/v1/links/$code" -TimeoutSec 5
-    if ($data.code -cne $code -or $data.url -cne $destination -or $data.shortUrl -cne "$link/r/$code" -or
+    $data = Invoke-RestMethod "$gateway/api/v1/links/$code" -TimeoutSec 5
+    if ($data.code -cne $code -or $data.url -cne $destination -or $data.shortUrl -cne "$gateway/r/$code" -or
         $data.createdAt -ne $created.createdAt) { throw 'Link metadata changed' }
 }
 
 function Wait-Statistics([int]$Total) {
     Wait-Condition "totalRedirects=$Total" {
-        $stats = Invoke-RestMethod "$analytics/api/v1/analytics/$code" -TimeoutSec 5
+        $stats = Invoke-RestMethod "$gateway/api/v1/analytics/$code" -TimeoutSec 5
         if ($stats.totalRedirects -gt $Total) { throw 'Unexpected overcount' }
         $stats.code -ceq $code -and $stats.totalRedirects -eq $Total -and
             (($null -eq $stats.lastRedirectAt) -eq ($Total -eq 0))
@@ -83,8 +100,9 @@ function Wait-Statistics([int]$Total) {
 
 function Get-Inventory {
     $networks = @{
-        'link-service' = 'links','messaging'
-        'analytics-service' = 'analytics','messaging'
+        'nginx' = 'gateway'
+        'link-service' = 'links','messaging','gateway'
+        'analytics-service' = 'analytics','messaging','gateway'
         'links-db' = 'links'
         'analytics-db' = 'analytics'
         'rabbitmq' = 'messaging'
@@ -95,7 +113,7 @@ function Get-Inventory {
         'rabbitmq' = 'rabbit-data:/var/lib/rabbitmq'
     }
     $ids = @(Invoke-Stack ps -q)
-    if ($ids.Count -ne 5) { throw 'Expected five containers' }
+    if ($ids.Count -ne 6) { throw 'Expected six containers' }
     $inventory = @{}
     foreach ($item in (Invoke-Docker inspect @ids | ConvertFrom-Json)) {
         $service = $item.Config.Labels.'com.docker.compose.service'
@@ -106,18 +124,23 @@ function Get-Inventory {
         }
         $bindings = $item.HostConfig.PortBindings.PSObject.Properties
         $ports = @($bindings | ForEach-Object { $_.Name })
-        $allowed = @{ 'link-service' = '8080/tcp'; 'analytics-service' = '8081/tcp'; rabbitmq = '15672/tcp' }
+        $allowed = @{ nginx = '8080/tcp'; rabbitmq = '15672/tcp' }
         if ($allowed.ContainsKey($service)) {
             if ($ports.Count -ne 1 -or $ports[0] -ne $allowed[$service] -or
                 $item.HostConfig.PortBindings.($ports[0])[0].HostIp -ne '127.0.0.1') {
                 throw "Unexpected published ports for $service"
             }
-        } elseif ($ports.Count) { throw "Published database port on $service" }
+        } elseif ($ports.Count) { throw "Unexpected published port on $service" }
         if ($mounts.ContainsKey($service)) {
             $mount = $item.Mounts
             if ($mount.Count -ne 1 -or $mount[0].Type -ne 'volume' -or
                 "$($mount[0].Name):$($mount[0].Destination)" -cne "${project}_$($mounts[$service])") {
                 throw "Unexpected mount for $service"
+            }
+        } elseif ($service -eq 'nginx') {
+            $config = @($item.Mounts | Where-Object Destination -eq '/etc/nginx/nginx.conf')
+            if ($config.Count -ne 1 -or $config[0].RW -or $item.Config.User -ne '101:101') {
+                throw 'Unexpected Nginx user or configuration mount'
             }
         } elseif ($item.Config.User -ne '10001:10001') { throw "Unexpected user for $service" }
         $inventory[$service] = $item.Id
@@ -171,7 +194,7 @@ try {
         throw 'Project name already in use'
     }
     $ports = @()
-    foreach ($key in 'LINK_HTTP_PORT','ANALYTICS_HTTP_PORT','RABBITMQ_MANAGEMENT_PORT') {
+    foreach ($key in 'GATEWAY_HTTP_PORT','RABBITMQ_MANAGEMENT_PORT') {
         do { $port = Get-LocalPort } while ($port -in $ports)
         $ports += $port
         $settings[$key] = "$port"
@@ -180,8 +203,7 @@ try {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key, $settings[$key])
     }
-    $link = "http://127.0.0.1:$env:LINK_HTTP_PORT"
-    $analytics = "http://127.0.0.1:$env:ANALYTICS_HTTP_PORT"
+    $gateway = "http://localhost:$env:GATEWAY_HTTP_PORT"
     $management = "http://127.0.0.1:$env:RABBITMQ_MANAGEMENT_PORT"
     $token = [Text.Encoding]::UTF8.GetBytes("$($env:RABBITMQ_USERNAME):$env:RABBITMQ_PASSWORD")
     $auth = @{ Authorization = 'Basic ' + [Convert]::ToBase64String($token) }
@@ -190,14 +212,15 @@ try {
     $cleanup = $true
     Invoke-Stack up --build -d --wait --wait-timeout 120
     $initial = Get-Inventory
+    Wait-Gateway
     foreach ($service in 'link-service','analytics-service') {
         if (!((Invoke-Stack logs $service) -match 'Successfully applied 1 migration')) {
             throw "Missing Flyway V1 for $service"
         }
     }
-    Assert-Health $link UP
-    Assert-Health $analytics UP
-    $created = Invoke-RestMethod "$link/api/v1/links" -Method Post -ContentType application/json `
+    Assert-Health link-service UP
+    Assert-Health analytics-service UP
+    $created = Invoke-RestMethod "$gateway/api/v1/links" -Method Post -ContentType application/json `
         -Body (@{url=$destination} | ConvertTo-Json) -TimeoutSec 5 -StatusCodeVariable status
     $code = $created.code
     if ($status -ne 201 -or $code -cnotmatch '^[a-zA-Z0-9]{8}$') { throw 'Unexpected link creation' }
@@ -210,6 +233,7 @@ try {
 
     Invoke-Stack up -d --no-deps --force-recreate --wait --wait-timeout 90 link-service analytics-service
     $replaced = Get-Inventory
+    Wait-Gateway
     foreach ($name in $initial.Keys) {
         if (($initial[$name] -ne $replaced[$name]) -ne $name.EndsWith('-service')) {
             throw "Unexpected recreation for $name"
@@ -224,42 +248,44 @@ try {
 
     # Preserve the queue while replacing the broker and keeping Analytics offline.
     Invoke-Stack stop rabbitmq
-    Assert-Health $link DOWN
+    Assert-Health link-service DOWN
     Assert-Metadata
     Invoke-Stack up -d --no-deps --force-recreate --wait --wait-timeout 90 rabbitmq
     if ((Invoke-Stack ps -q rabbitmq) -eq $replaced.rabbitmq) { throw 'Broker container unchanged' }
     Wait-Queue 3 0
     Invoke-Stack up -d --no-deps --wait --wait-timeout 90 analytics-service
+    Wait-Gateway
     Wait-Statistics 4
     Wait-Queue 0 1
 
     Invoke-Stack stop rabbitmq
-    Assert-Health $link DOWN
-    Assert-Health $analytics DOWN
+    Assert-Health link-service DOWN
+    Assert-Health analytics-service DOWN
     Wait-Statistics 4
     Assert-Redirect
     Write-Host 'Broker offline: HTTP ready, aggregate health DOWN, redirect and statistics available'
     Invoke-Stack up -d --wait --wait-timeout 90 rabbitmq
     Wait-Queue 0 1
-    Assert-Health $link UP
-    Assert-Health $analytics UP
+    Assert-Health link-service UP
+    Assert-Health analytics-service UP
     Wait-Statistics 4
     Assert-Redirect
     Wait-Statistics 5
     Wait-Queue 0 1
 
     Invoke-Stack stop analytics-db
-    if ((Get-Health $analytics '/readiness') -ne 'DOWN' -or (Get-Health $analytics '/database') -ne 'DOWN' -or
-        (Get-Health $analytics '/liveness') -ne 'UP' -or (Get-Health $analytics '/broker') -ne 'UP') {
+    if ((Get-Health analytics-service '/readiness') -ne 'DOWN' -or (Get-Health analytics-service '/database') -ne 'DOWN' -or
+        (Get-Health analytics-service '/liveness') -ne 'UP' -or (Get-Health analytics-service '/broker') -ne 'UP') {
         throw 'Unexpected database failure health'
     }
-    Assert-Health $link UP
+    Assert-Health link-service UP
     Write-Host 'Analytics database offline: Analytics unready but live, Link unaffected'
     $beforeShutdown = Invoke-Stack ps -aq
     Invoke-Stack down
     if (@(Invoke-Docker volume ls -q --filter "label=$label").Count -ne 3) { throw 'Volumes missing' }
     Invoke-Stack up -d --wait --wait-timeout 120
     $restored = Get-Inventory
+    Wait-Gateway
     foreach ($name in $initial.Keys) {
         if ($restored[$name] -in $beforeShutdown) {
             throw "Expected a new $name container"
@@ -268,8 +294,8 @@ try {
     Assert-Metadata
     Wait-Statistics 5
     Wait-Queue 0 1
-    Assert-Health $link UP
-    Assert-Health $analytics UP
+    Assert-Health link-service UP
+    Assert-Health analytics-service UP
 } finally {
     $client.Dispose()
     try {

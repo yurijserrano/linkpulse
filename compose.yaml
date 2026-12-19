@@ -13,6 +13,26 @@ x-database-health: &database-health
   retries: 5
 
 services:
+  nginx:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    user: "101:101"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${GATEWAY_HTTP_PORT:-8080}:8080"
+    networks: [gateway]
+    depends_on:
+      link-service:
+        condition: service_healthy
+      analytics-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
   link-service:
     build:
       context: .
@@ -23,10 +43,8 @@ services:
       LINK_DB_URL: jdbc:postgresql://links-db:5432/${LINK_DB_NAME:-links}
       LINK_DB_USERNAME: ${LINK_DB_USERNAME:?Set LINK_DB_USERNAME}
       LINK_DB_PASSWORD: ${LINK_DB_PASSWORD:?Set LINK_DB_PASSWORD}
-      LINK_PUBLIC_BASE_URL: ${LINK_PUBLIC_BASE_URL:-http://127.0.0.1:${LINK_HTTP_PORT:-8080}}
-    ports:
-      - "127.0.0.1:${LINK_HTTP_PORT:-8080}:8080"
-    networks: [links, messaging]
+      LINK_PUBLIC_BASE_URL: ${LINK_PUBLIC_BASE_URL:-http://localhost:${GATEWAY_HTTP_PORT:-8080}}
+    networks: [links, messaging, gateway]
     depends_on:
       links-db:
         condition: service_healthy
@@ -43,9 +61,7 @@ services:
       ANALYTICS_DB_URL: jdbc:postgresql://analytics-db:5432/${ANALYTICS_DB_NAME:-analytics}
       ANALYTICS_DB_USERNAME: ${ANALYTICS_DB_USERNAME:?Set ANALYTICS_DB_USERNAME}
       ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Set ANALYTICS_DB_PASSWORD}
-    ports:
-      - "127.0.0.1:${ANALYTICS_HTTP_PORT:-8081}:8081"
-    networks: [analytics, messaging]
+    networks: [analytics, messaging, gateway]
     depends_on:
       analytics-db:
         condition: service_healthy
@@ -94,6 +110,7 @@ services:
       retries: 5
 
 networks:
+  gateway:
   links:
     internal: true
   analytics:
