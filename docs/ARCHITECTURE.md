@@ -1,12 +1,13 @@
 # LinkPulse architecture
 
-Each application owns a separate PostgreSQL database. The following diagram
-shows the **target MVP**, including infrastructure and routes for later phases.
+Each application owns a separate PostgreSQL database. The diagram shows
+the local Compose stack with manually scaled application pools.
 See the [MVP checklist](MVP.md) for observable behavior.
 
-The [current Compose stack](DOCKER.md) runs one container per application,
-two private PostgreSQL instances and one RabbitMQ broker. Clients use
-loopback ports directly. Nginx and replicas remain planned for Phase 6.
+The [Compose stack](DOCKER.md) starts one container per application by
+default. [Nginx and scaling](SCALING.md) describes the public routes and
+the two-replica verification, including the difference between HTTP
+distribution and competing consumers.
 
 ```mermaid
 flowchart LR
@@ -276,9 +277,9 @@ counts, duplicate acknowledgements and broker stop/start. It stops its
 processes and containers on exit. Logs remain under each module's target
 directory until the next clean.
 
-## Scaling and availability
+## Scaling and availability (Phase 6)
 
-| Concern | Target and boundary |
+| Concern | Behavior and boundary |
 | --- | --- |
 | Horizontal scaling | Docker Compose runs multiple instances of either service on **one host**, using internal ports without per-replica host port conflicts. |
 | HTTP load balancing | Nginx routes by path, dynamically refreshes replica addresses through Docker DNS and distributes HTTP requests across available instances. |

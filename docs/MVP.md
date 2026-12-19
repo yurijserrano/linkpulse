@@ -4,13 +4,17 @@ LinkPulse is an original Java backend project for a Docker and Microservices
 bootcamp. The goal is to create short links, resolve them quickly and measure
 redirect requests while keeping analytics processing independent.
 
-**Phase 5** packages both services with their dependencies in a
-[five-container Compose environment](DOCKER.md). Link
+**Phase 6** exposes both APIs through one local Nginx gateway in the
+[Compose environment](DOCKER.md). Link
 submits [redirect events](REDIRECT_EVENT.md) asynchronously. Analytics
 records them in its own PostgreSQL database and serves statistics.
 The [architecture](ARCHITECTURE.md) describes ownership and failure modes.
 
 ## MVP HTTP contract
+
+Use `http://localhost:8080` by default. [Gateway and scaling](SCALING.md)
+explains DNS refresh, replica changes and how to verify distribution.
+The gateway keeps application health and metrics endpoints private.
 
 | Request | Expected success | Owner |
 | --- | --- | --- |
@@ -132,8 +136,7 @@ Responses omit rejected values, database diagnostics and stack traces.
       and new events reach Analytics after reconnection.
 - [x] Docker Compose starts the stack on one host. The databases and queued
       messages survive controlled recreation with the same named volumes.
-- [ ] Scale each application to
-      multiple replicas and verify Nginx distributes requests to live replicas
+- [x] Scale each application to two replicas and verify Nginx routes requests
       after scale changes. Verify competing consumers share queue work.
 - [ ] Both services document their APIs with OpenAPI. GitHub Actions runs
       automated verification. Reproduce the stack from documented steps and

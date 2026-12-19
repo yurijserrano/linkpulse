@@ -34,9 +34,9 @@ credentials only in a trusted local development environment.
 | `LINK_DB_NAME`, `LINK_DB_USERNAME`, `LINK_DB_PASSWORD` | Links database, initialization role and password |
 | `ANALYTICS_DB_NAME`, `ANALYTICS_DB_USERNAME`, `ANALYTICS_DB_PASSWORD` | Separate analytics database and role |
 | `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST` | Broker account and virtual host (default `/`) shared by both clients |
-| `LINK_HTTP_PORT`, `ANALYTICS_HTTP_PORT` | Loopback ports, default 8080 and 8081 |
+| `GATEWAY_HTTP_PORT` | Nginx on IPv4 loopback, default 8080 |
 | `RABBITMQ_MANAGEMENT_PORT` | Management UI, default 15672 |
-| `LINK_PUBLIC_BASE_URL` | Optional external URL used in link representations, defaults to `http://127.0.0.1` with the published Link port |
+| `LINK_PUBLIC_BASE_URL` | Optional external URL used in link representations, defaults to `http://localhost` with the gateway port |
 
 Compose requires nonempty usernames and passwords. Use simple database
 identifiers and distinct database users. Each PostgreSQL initialization
@@ -50,10 +50,15 @@ the file alone will not rotate stored credentials. Back up first and use
 the respective database or broker administration tools to change existing
 accounts, then update the client settings and recreate the affected services.
 
-Wait for all five containers to be healthy. To wait in the startup command,
+Wait for all six containers to be healthy. To wait in the startup command,
 append `--wait --wait-timeout 120`. Open [RabbitMQ Management](http://127.0.0.1:15672)
 using the configured broker account. Change the port in this URL if needed.
-The application endpoints are listed in the [MVP](MVP.md).
+Use [the gateway](http://localhost:8080/healthz) for both [APIs](MVP.md).
+When upgrading a Phase 5 .env file, replace LINK_HTTP_PORT and
+ANALYTICS_HTTP_PORT with GATEWAY_HTTP_PORT. Leave LINK_PUBLIC_BASE_URL
+empty for automatic derivation. If set explicitly, update it whenever
+the public address changes. For example, use http://localhost:9080 when
+GATEWAY_HTTP_PORT=9080. Recreate the affected services with Compose.
 
 ## Image builds
 
@@ -95,8 +100,9 @@ ports are required.
 
 | Service | Networks | Container port | Named volume and path |
 | --- | --- | --- | --- |
-| link-service | links, messaging | 8080 | Stateless |
-| analytics-service | analytics, messaging | 8081 | Stateless |
+| nginx | gateway | 8080 | Read-only configuration at `/etc/nginx/nginx.conf` |
+| link-service | links, messaging, gateway | 8080 | Stateless |
+| analytics-service | analytics, messaging, gateway | 8081 | Stateless |
 | links-db | links | 5432 | links-data at `/var/lib/postgresql/data` |
 | analytics-db | analytics | 5432 | analytics-data at `/var/lib/postgresql/data` |
 | rabbitmq | messaging | 5672, 15672 | rabbit-data at `/var/lib/rabbitmq` |
@@ -105,11 +111,11 @@ Both database networks are internal. Each app gets only its own JDBC URL
 and credentials. Flyway manages schema changes. The shared messaging
 network keeps the topology small and allows both applications to resolve
 each other, although the business flow uses RabbitMQ alone. The databases
-do not join this network. Only HTTP and the management UI are published
-on IPv4 loopback. Before scaling in Phase 6, remove the two application
-port bindings or move them to an optional development override. The proxy
-will need to reach internal ports and the Link base URL must point to its
-public address.
+do not join this network. Only Nginx and the management UI are published
+on IPv4 loopback. The gateway network links Nginx to the application
+replicas. The gateway has no membership in messaging or database networks.
+There is no direct-port override. Use Compose exec for internal diagnostics.
+See [gateway and scaling](SCALING.md) for replica commands and tradeoffs.
 
 RabbitMQ uses the stable hostname `rabbitmq` so its [node identity](https://hub.docker.com/_/rabbitmq)
 continues to address the same on-disk state across recreation. The apps
@@ -129,9 +135,14 @@ credential verification and schema migration to the applications.
 | --- | --- | --- | --- | --- |
 | PostgreSQL `pg_isready` | 10 s | 5 s | 20 s | 5 |
 | RabbitMQ `rabbitmq-diagnostics -q check_port_listener 5672` | 15 s | 10 s | 30 s | 5 |
+| Nginx `wget` to local `/healthz` | 10 s | 5 s (3 s wget timeout) | 5 s | 3 |
 | Applications `curl` to HTTP readiness | 15 s | 5 s (4 s curl deadline) | 45 s | 3 |
 
-The images enable [Actuator health groups](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html)
+Nginx initially waits for both applications to be healthy. Its own probe
+checks the HTTP listener only. Docker status does not control DNS membership
+or actively probe the upstreams on behalf of Nginx.
+
+The application images enable [Actuator health groups](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html)
 on the application port. They use the curl supplied by the JRE image.
 
 | Path | Meaning |
@@ -152,11 +163,13 @@ neither continuous reconciliation nor host or broker failover.
 
 ## Verification and shutdown
 
-Check the running services with the configured host ports, for example:
+Check gateway availability and internal application health separately.
+Adjust the gateway port if needed.
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8080/actuator/health/readiness
-Invoke-RestMethod http://127.0.0.1:8081/actuator/health
+Invoke-RestMethod http://localhost:8080/healthz
+docker compose exec -T link-service curl -fsS http://127.0.0.1:8080/actuator/health/readiness
+docker compose exec -T analytics-service curl -fsS http://127.0.0.1:8081/actuator/health
 docker compose ps
 docker compose stats --no-stream
 ```
@@ -169,7 +182,11 @@ It does not need an existing stack, a local .env or host JARs.
 pwsh -NoProfile -File scripts/verify-compose.ps1
 ```
 
-The script chooses temporary ports and credentials. It verifies Flyway,
+Run `pwsh -NoProfile -File scripts/verify-compose.ps1 -Scaling` separately
+for the two-replica scenario. Both modes use the gateway for application
+requests and internal access for diagnostics.
+
+The default test chooses temporary ports and credentials. It verifies Flyway,
 network membership, mounts, published ports, link creation and metadata,
 zero initial analytics, a 302 with the exact Location without following
 it, and an eventual count of one. It recreates both applications, stops
