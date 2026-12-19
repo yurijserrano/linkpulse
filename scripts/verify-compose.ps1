@@ -1,5 +1,10 @@
 #Requires -Version 7.5
 # Run with pwsh -NoProfile -File scripts/verify-compose.ps1 from the repository root.
+param([switch]$Scaling)
+
+$files = @('-f','compose.yaml')
+if ($Scaling) { $files += '-f','scripts/compose.metrics.yaml' }
+
 $ErrorActionPreference = 'Stop'
 $project = 'linkpulse-check-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 $label = "com.docker.compose.project=$project"
@@ -17,7 +22,7 @@ function Invoke-Docker {
 }
 
 function Invoke-Stack {
-    Invoke-Docker compose --progress quiet --project-name $project --env-file .env.example -f compose.yaml @args
+    Invoke-Docker compose --progress quiet --project-name $project --env-file .env.example @files @args
 }
 
 function Wait-Condition([string]$Description, [scriptblock]$Check, [int]$Seconds = 60) {
@@ -98,7 +103,7 @@ function Wait-Statistics([int]$Total) {
     Write-Host "$code totalRedirects=$Total"
 }
 
-function Get-Inventory {
+function Assert-Container($item) {
     $networks = @{
         'nginx' = 'gateway'
         'link-service' = 'links','messaging','gateway'
@@ -112,37 +117,43 @@ function Get-Inventory {
         'analytics-db' = 'analytics-data:/var/lib/postgresql/data'
         'rabbitmq' = 'rabbit-data:/var/lib/rabbitmq'
     }
+    $service = $item.Config.Labels.'com.docker.compose.service'
+    $actual = $item.NetworkSettings.Networks.PSObject.Properties.Name
+    $expected = $networks[$service] | ForEach-Object { "${project}_$_" }
+    if ($item.State.Health.Status -ne 'healthy' -or (Compare-Object @($expected) @($actual))) {
+        throw "Unexpected health or networks for $service"
+    }
+    $bindings = $item.HostConfig.PortBindings.PSObject.Properties
+    $ports = @($bindings | ForEach-Object { $_.Name })
+    $allowed = @{ nginx = '8080/tcp'; rabbitmq = '15672/tcp' }
+    if ($allowed.ContainsKey($service)) {
+        if ($ports.Count -ne 1 -or $ports[0] -ne $allowed[$service] -or
+            $item.HostConfig.PortBindings.($ports[0])[0].HostIp -ne '127.0.0.1') {
+            throw "Unexpected published ports for $service"
+        }
+    } elseif ($ports.Count) { throw "Unexpected published port on $service" }
+    if ($mounts.ContainsKey($service)) {
+        $mount = $item.Mounts
+        if ($mount.Count -ne 1 -or $mount[0].Type -ne 'volume' -or
+            "$($mount[0].Name):$($mount[0].Destination)" -cne "${project}_$($mounts[$service])") {
+            throw "Unexpected mount for $service"
+        }
+    } elseif ($service -eq 'nginx') {
+        $config = @($item.Mounts | Where-Object Destination -eq '/etc/nginx/nginx.conf')
+        if ($config.Count -ne 1 -or $config[0].RW -or $item.Config.User -ne '101:101') {
+            throw 'Unexpected Nginx user or configuration mount'
+        }
+    } elseif ($item.Config.User -ne '10001:10001') { throw "Unexpected user for $service" }
+}
+
+function Get-Inventory {
     $ids = @(Invoke-Stack ps -q)
     if ($ids.Count -ne 6) { throw 'Expected six containers' }
     $inventory = @{}
     foreach ($item in (Invoke-Docker inspect @ids | ConvertFrom-Json)) {
+        Assert-Container $item
         $service = $item.Config.Labels.'com.docker.compose.service'
         $actual = $item.NetworkSettings.Networks.PSObject.Properties.Name
-        $expected = $networks[$service] | ForEach-Object { "${project}_$_" }
-        if ($item.State.Health.Status -ne 'healthy' -or (Compare-Object @($expected) @($actual))) {
-            throw "Unexpected health or networks for $service"
-        }
-        $bindings = $item.HostConfig.PortBindings.PSObject.Properties
-        $ports = @($bindings | ForEach-Object { $_.Name })
-        $allowed = @{ nginx = '8080/tcp'; rabbitmq = '15672/tcp' }
-        if ($allowed.ContainsKey($service)) {
-            if ($ports.Count -ne 1 -or $ports[0] -ne $allowed[$service] -or
-                $item.HostConfig.PortBindings.($ports[0])[0].HostIp -ne '127.0.0.1') {
-                throw "Unexpected published ports for $service"
-            }
-        } elseif ($ports.Count) { throw "Unexpected published port on $service" }
-        if ($mounts.ContainsKey($service)) {
-            $mount = $item.Mounts
-            if ($mount.Count -ne 1 -or $mount[0].Type -ne 'volume' -or
-                "$($mount[0].Name):$($mount[0].Destination)" -cne "${project}_$($mounts[$service])") {
-                throw "Unexpected mount for $service"
-            }
-        } elseif ($service -eq 'nginx') {
-            $config = @($item.Mounts | Where-Object Destination -eq '/etc/nginx/nginx.conf')
-            if ($config.Count -ne 1 -or $config[0].RW -or $item.Config.User -ne '101:101') {
-                throw 'Unexpected Nginx user or configuration mount'
-            }
-        } elseif ($item.Config.User -ne '10001:10001') { throw "Unexpected user for $service" }
         $inventory[$service] = $item.Id
         Write-Host "$service healthy networks=$actual"
     }
@@ -217,6 +228,10 @@ try {
         if (!((Invoke-Stack logs $service) -match 'Successfully applied 1 migration')) {
             throw "Missing Flyway V1 for $service"
         }
+    }
+    if ($Scaling) {
+        . "$PSScriptRoot/scaling-checks.ps1"
+        return
     }
     Assert-Health link-service UP
     Assert-Health analytics-service UP

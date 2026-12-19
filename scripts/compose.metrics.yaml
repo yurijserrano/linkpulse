@@ -1,0 +1,8 @@
+# Disposable scaling test only. Read counters by docker exec on the container loopback.
+services:
+  link-service:
+    environment:
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,metrics
+  analytics-service:
+    environment:
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,metrics
