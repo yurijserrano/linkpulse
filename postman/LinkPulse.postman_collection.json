@@ -1,0 +1,321 @@
+{
+  "info": {
+    "name": "LinkPulse",
+    "description": "Select LinkPulse Local. Set baseUrl to the gateway's public base without a trailing slash. Start with Create Short Link to replace the current code. Check the zero count only on a fresh link before GET redirect. Repeat Get Link Analytics after a short delay to see the event. Each additional GET redirect can generate another event.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Link lifecycle",
+      "item": [
+        {
+          "name": "Create Short Link",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"url\":\"{{destination}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/links"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"code\", \"\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Link metadata and original destination\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^application\\/json\\b/i);",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.have.all.keys(\"code\", \"url\", \"shortUrl\", \"createdAt\");",
+                  "    pm.expect(data.code).to.match(/^[a-zA-Z0-9]{8}$/);",
+                  "    pm.expect(data.url).to.eql(pm.environment.get(\"destination\"));",
+                  "    const base = pm.environment.get(\"baseUrl\");",
+                  "    pm.expect(data.shortUrl).to.eql(base + \"/r/\" + data.code);",
+                  "    pm.expect(Date.parse(data.createdAt)).to.be.finite;",
+                  "    pm.expect(pm.response.code).to.eql(201);",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.eql(base + \"/api/v1/links/\" + data.code);",
+                  "    pm.environment.set(\"code\", data.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Short Link",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/links/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Link metadata and original destination\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^application\\/json\\b/i);",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.have.all.keys(\"code\", \"url\", \"shortUrl\", \"createdAt\");",
+                  "    pm.expect(data.code).to.match(/^[a-zA-Z0-9]{8}$/);",
+                  "    pm.expect(data.url).to.eql(pm.environment.get(\"destination\"));",
+                  "    const base = pm.environment.get(\"baseUrl\");",
+                  "    pm.expect(data.shortUrl).to.eql(base + \"/r/\" + data.code);",
+                  "    pm.expect(Date.parse(data.createdAt)).to.be.finite;",
+                  "    pm.expect(data.code).to.eql(pm.environment.get(\"code\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "HEAD Redirect",
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "method": "HEAD",
+            "header": [],
+            "url": "{{baseUrl}}/r/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 302\", () => pm.response.to.have.status(302));",
+                  "pm.test(\"Empty redirect with original Location and no storage\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.eql(pm.environment.get(\"destination\"));",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\");",
+                  "    pm.expect(pm.response.text()).to.eql(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check Analytics After HEAD",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/{{code}}",
+            "description": "Only for a fresh code before a GET redirect."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Fresh link still has no recorded events\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^application\\/json\\b/i);",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.have.all.keys(\"code\", \"totalRedirects\", \"lastRedirectAt\");",
+                  "    pm.expect(data.code).to.eql(pm.environment.get(\"code\"));",
+                  "    pm.expect(data.totalRedirects).to.eql(0);",
+                  "    pm.expect(data.lastRedirectAt).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Redirect to Original URL",
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/r/{{code}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 302\", () => pm.response.to.have.status(302));",
+                  "pm.test(\"Empty redirect with original Location and no storage\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.eql(pm.environment.get(\"destination\"));",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\");",
+                  "    pm.expect(pm.response.text()).to.eql(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Link Analytics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/{{code}}",
+            "description": "A zero count can be temporary. Repeat this request to observe the asynchronous update."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Recorded redirects and latest occurrence\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^application\\/json\\b/i);",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.have.all.keys(\"code\", \"totalRedirects\", \"lastRedirectAt\");",
+                  "    pm.expect(data.code).to.eql(pm.environment.get(\"code\"));",
+                  "    pm.expect(Number.isInteger(data.totalRedirects)).to.be.true;",
+                  "    pm.expect(data.totalRedirects).to.be.at.least(0);",
+                  "    if (data.totalRedirects === 0) {",
+                  "        pm.expect(data.lastRedirectAt).to.eql(null);",
+                  "    } else {",
+                  "        pm.expect(data.lastRedirectAt).to.be.a(\"string\");",
+                  "        pm.expect(Date.parse(data.lastRedirectAt)).to.be.finite;",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Negative scenarios",
+      "item": [
+        {
+          "name": "Invalid URL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"url\":\"ftp://example.org\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/links"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Problem Details for the requested path\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^application\\/problem\\+json\\b/i);",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem).to.have.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(problem.type).to.eql(\"about:blank\");",
+                  "    pm.expect(problem.title).to.eql(\"Bad Request\");",
+                  "    pm.expect(problem.status).to.eql(400);",
+                  "    pm.expect(problem.detail).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(problem.instance).to.eql(\"/api/v1/links\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Link Not Found",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/links/short"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Problem Details for the requested path\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^application\\/problem\\+json\\b/i);",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem).to.have.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(problem.type).to.eql(\"about:blank\");",
+                  "    pm.expect(problem.title).to.eql(\"Not Found\");",
+                  "    pm.expect(problem.status).to.eql(404);",
+                  "    pm.expect(problem.detail).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(problem.instance).to.eql(\"/api/v1/links/short\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid Analytics Code",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/short"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Problem Details for the requested path\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^application\\/problem\\+json\\b/i);",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem).to.have.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(problem.type).to.eql(\"about:blank\");",
+                  "    pm.expect(problem.title).to.eql(\"Bad Request\");",
+                  "    pm.expect(problem.status).to.eql(400);",
+                  "    pm.expect(problem.detail).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(problem.instance).to.eql(\"/api/v1/analytics/short\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
