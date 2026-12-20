@@ -176,3 +176,26 @@ A single Docker stats snapshot totaled about 1,385 MiB with eight containers
 on a 7.625 GiB engine. Phase 5 observed about 795 MiB with five containers
 under a different light workload. Neither snapshot is a performance
 benchmark or a capacity estimate.
+
+## Traffic during replica changes
+
+The independent Phase 7.4 check sent continuous traffic across three
+1→2→1 cycles on one host. Of 2,854 requests, 13 returned 502 and three
+returned 504. All 16 failures occurred during transitions (about 0.56%
+of this sample). No failures were observed outside those windows. Nginx
+kept the same container and start time. Discovery converged after every
+change. The 946 successful redirects matched 946 recorded events.
+
+During expansion, Nginx returned 502 when routing to newly discovered
+addresses. Docker DNS may expose a replica before its application accepts
+connections. During reduction, the three 504 responses targeted addresses
+of recently removed replicas. Resolver caching or delayed DNS removal may
+temporarily leave those addresses in the upstream pool. The experiment
+did not establish packet-level causes.
+
+The functional check verifies routing after convergence. The continuous
+sample is specific to that run and provides no SLA or production benchmark.
+Manual single-host Compose scaling has no zero-downtime requirement in
+this MVP. Persistent routing errors, incorrect final peer discovery or
+inconsistent data remain defects. Health-aware registration and graceful
+traffic draining are possible future improvements.
