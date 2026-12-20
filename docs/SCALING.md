@@ -10,11 +10,11 @@ application services are the only scale targets.
 docker compose config --quiet
 docker compose up --build -d --wait --wait-timeout 120
 docker compose ps
-docker compose up -d --no-deps --scale link-service=2 --scale analytics-service=2 --wait --wait-timeout 120 link-service analytics-service
+docker compose up -d --no-deps --no-recreate --scale link-service=2 --scale analytics-service=2 --wait --wait-timeout 120 link-service analytics-service
 docker compose ps
 docker compose logs --tail 20 nginx
 docker compose stats --no-stream
-docker compose up -d --no-deps --scale link-service=1 --scale analytics-service=1 --wait --wait-timeout 120 link-service analytics-service
+docker compose up -d --no-deps --no-recreate --scale link-service=1 --scale analytics-service=1 --wait --wait-timeout 120 link-service analytics-service
 ```
 
 Use `docker compose down` when finished. Keep the three named volumes.
@@ -140,6 +140,10 @@ Both use unique disposable projects and targeted cleanup. The first
 retains the [persistence and outage checks](DOCKER.md#verification-and-shutdown).
 Both use a test-only Compose file to read Micrometer counters by
 container-local curl. No new host ports or gateway paths are added.
+The scale commands use `--no-recreate` to change only replica counts.
+The test checks that both original application containers survive expansion
+because their JVM counters include the first redirect. Apply image or
+configuration changes separately from this measurement.
 The scaling test compares Nginx ID and start time, correlates requests with
 the gateway-network addresses from Docker inspect and checks both peers
 during discovery. After Compose reports healthy containers, read-only

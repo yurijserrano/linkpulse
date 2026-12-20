@@ -146,11 +146,18 @@ function Assert-ProxyIdentity {
 }
 
 function Set-Replicas([int]$Count) {
-    Invoke-Stack up -d --no-deps --scale "link-service=$Count" --scale "analytics-service=$Count" `
+    # The first redirect already contributed to both JVMs' in-memory counters.
+    Invoke-Stack up -d --no-deps --no-recreate --scale "link-service=$Count" --scale "analytics-service=$Count" `
         --wait --wait-timeout 120 link-service analytics-service
     Assert-ProxyIdentity
     $all = @(Invoke-Stack ps -q)
     if ($all.Count -ne (4 + 2 * $Count)) { throw 'Unexpected number of containers' }
+    if ($Count -gt 1) {
+        foreach ($service in 'link-service','analytics-service') {
+            if ($initial[$service] -notin $all) { throw "Original $service replaced during scale-out" }
+            Write-Host "Retained $service $($initial[$service].Substring(0,12)) during scale-out"
+        }
+    }
     $state = Invoke-Docker inspect --format '{{.State.Health.Status}}' @all
     if ($state -ne 'healthy') { throw 'Unhealthy container after scaling' }
     Write-Host "$($all.Count) healthy containers"
