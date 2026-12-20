@@ -46,7 +46,7 @@ manages the Web MVC, Actuator and test starters, including Spring Framework
 
 Build a module with `mvn -f <module>/pom.xml clean verify` or
 `./mvnw -f <module>/pom.xml clean verify`.
-Run `java -jar <module>/target/<module>-0.1.0-SNAPSHOT.jar`, replacing
+Run `java -jar <module>/target/<module>-0.1.0.jar`, replacing
 `<module>` in both places. On Windows use `.\mvnw.cmd` for the build.
 Check `GET /actuator/health` on the selected port. Run PostgreSQL through
 Docker. Supply a separate database and role to each process through the

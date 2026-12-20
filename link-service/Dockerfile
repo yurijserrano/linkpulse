@@ -13,7 +13,7 @@ RUN --mount=type=cache,id=linkpulse-maven,target=/root/.m2,sharing=locked \
 
 FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:db4cf61361c5cea7f09b6bbfecfc909f5be488e00f8fb03a17c4426df1e05a25
 WORKDIR /app
-COPY --from=build /build/link-service/target/link-service-0.1.0-SNAPSHOT.jar app.jar
+COPY --from=build /build/link-service/target/link-service-0.1.0.jar app.jar
 USER 10001:10001
 EXPOSE 8080
 ENV MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED=true \

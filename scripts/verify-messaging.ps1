@@ -56,7 +56,7 @@ function Start-FixtureService([string]$Name, [string]$Database, [string]$Passwor
         $options.WindowStyle = 'Hidden'
     }
     $process = Start-Process -FilePath $java @options -PassThru `
-        -ArgumentList @('-jar', "$target/$Name-service-0.1.0-SNAPSHOT.jar", '--server.address=127.0.0.1') `
+        -ArgumentList @('-jar', "$target/$Name-service-0.1.0.jar", '--server.address=127.0.0.1') `
         -Environment $settings -RedirectStandardOutput $log -RedirectStandardError "$target/$run.err"
     $apps.Add($process)
     Wait-Condition "$Name startup" {

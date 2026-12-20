@@ -55,7 +55,7 @@ jobs:
       - name: Check executable JARs and integration reports
         run: |
           for module in link-service analytics-service; do
-            jar="$module/target/$module-0.1.0-SNAPSHOT.jar"
+            jar="$module/target/$module-0.1.0.jar"
             manifest=$(unzip -p "$jar" META-INF/MANIFEST.MF)
             grep -E '^Main-Class: .*JarLauncher' <<< "$manifest"
             grep '^Start-Class: ' <<< "$manifest"
