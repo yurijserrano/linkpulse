@@ -55,7 +55,13 @@ class RedirectPublicationTests {
             assertThat(status(client, "GET", path + ";bad")).isEqualTo(404);
             assertThat(status(client, "GET", path + "%3Bbad")).isEqualTo(404);
             assertThat(status(client, "GET", "/r/bad!")).isEqualTo(404);
-            assertThat(status(client, "HEAD", path)).isEqualTo(302);
+            var head = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                    .timeout(Duration.ofSeconds(5)).method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
+            var response = client.send(head, HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(response.statusCode()).isEqualTo(302);
+            assertThat(response.headers().firstValue("Location")).contains(link.getDestinationUrl());
+            assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+            assertThat(response.body()).isEmpty();
             assertThat(count("submitted")).isEqualTo(before);
             Instant start = Instant.now().minusMillis(1);
             assertThat(status(client, "GET", path)).isEqualTo(302);

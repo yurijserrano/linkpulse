@@ -173,6 +173,7 @@ if ($metadata.Data.url -cne $destination -or $metadata.Data.shortUrl -cne $creat
     throw 'Unexpected metadata'
 }
 foreach ($invalid in 'bad!',"$code;bad","$code%3Bbad") {
+    Assert-Problem "/api/v1/links/$invalid" 404
     Assert-Problem "/r/$invalid" 404
     Assert-Problem "/api/v1/analytics/$invalid" 400
 }

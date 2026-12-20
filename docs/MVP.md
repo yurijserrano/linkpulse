@@ -56,6 +56,10 @@ including any proxy prefix and excluding queries and fragments. It defaults
 to `http://localhost:8080`. Set it separately when changing ports. Neither
 Host nor forwarding headers determine the returned URLs.
 
+Both Link read routes require exactly eight case-sensitive ASCII letters
+or digits. Malformed codes and matrix suffixes (literal or encoded)
+return 404. Query parameters do not change the code.
+
 ## Redirects
 
 `GET /r/a8F2kP7z` returns 302 Found with the original URL in `Location`,

@@ -117,6 +117,18 @@ class LinkApiTests {
     }
 
     @Test
+    void metadataRequiresCanonicalCodeButAllowsQueryParameters() throws Exception {
+        String code = json.readTree(post("{\"url\":\"https://example.org/path\"}").body()).get("code").asString();
+        String path = LINKS + "/" + code;
+        var response = get(path + "?source=a;b");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(response.body()).get("code").asString()).isEqualTo(code);
+        for (String invalid : List.of(path + ";x=1", path + "%3Bx=1", LINKS + "/bad!")) {
+            assertProblem(get(invalid), 404, invalid);
+        }
+    }
+
+    @Test
     void unknownMetadataReturnsNotFound() throws Exception {
         assertProblem(get(LINKS + "/Unknown1"), 404, LINKS + "/Unknown1");
     }

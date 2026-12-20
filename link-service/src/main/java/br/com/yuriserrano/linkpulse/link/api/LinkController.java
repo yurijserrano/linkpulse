@@ -45,17 +45,13 @@ public class LinkController {
     }
 
     @GetMapping("/api/v1/links/{code}")
-    public LinkResponse get(@PathVariable String code) {
-        return response(requireLink(code));
+    public LinkResponse get(@PathVariable String code, HttpServletRequest request) {
+        return response(requireLink(code, request));
     }
 
     @GetMapping("/r/{code}")
     public ResponseEntity<Void> redirect(@PathVariable String code, HttpServletRequest request) {
-        // MVC strips matrix parameters and also maps HEAD to GET handlers.
-        if (request.getRequestURI().contains(";") || !code.matches("[a-zA-Z0-9]{8}")) {
-            throw new LinkNotFoundException();
-        }
-        Link link = requireLink(code);
+        Link link = requireLink(code, request);
         ResponseEntity<Void> redirect = ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(link.getDestinationUrl()))
                 .cacheControl(CacheControl.noStore())
@@ -66,7 +62,11 @@ public class LinkController {
         return redirect;
     }
 
-    private Link requireLink(String code) {
+    private Link requireLink(String code, HttpServletRequest request) {
+        // MVC strips literal matrix parameters when binding the decoded path variable.
+        if (request.getRequestURI().contains(";") || !code.matches("[a-zA-Z0-9]{8}")) {
+            throw new LinkNotFoundException();
+        }
         return links.find(code).orElseThrow(LinkNotFoundException::new);
     }
 
