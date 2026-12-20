@@ -98,6 +98,15 @@ class AnalyticsApiTests {
     }
 
     @Test
+    void unacceptableStatisticsFormatPreservesSupportedTypes() throws Exception {
+        var request = request("Format01").header("Accept", "application/xml").GET().build();
+        var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        assertProblem(response, 406, "Format01", "No acceptable response format.");
+        assertThat(response.headers().firstValue("Accept").orElseThrow())
+                .contains("application/json", "application/*+json");
+    }
+
+    @Test
     void analyticsResourceDoesNotAcceptEventSubmission() throws Exception {
         var request = request("Blocked1").POST(HttpRequest.BodyPublishers.noBody()).build();
         var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
@@ -126,6 +135,7 @@ class AnalyticsApiTests {
         assertThat(body.get("title").asString()).isEqualTo(switch (status) {
             case 400 -> "Bad Request";
             case 405 -> "Method Not Allowed";
+            case 406 -> "Not Acceptable";
             case 500 -> "Internal Server Error";
             default -> throw new AssertionError("Unexpected status " + status);
         });

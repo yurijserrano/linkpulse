@@ -178,6 +178,18 @@ class LinkApiTests {
     }
 
     @Test
+    void unacceptableMetadataFormatPreservesSupportedTypes() throws Exception {
+        String code = json.readTree(post("{\"url\":\"https://example.org\"}").body()).get("code").asString();
+        String path = LINKS + "/" + code;
+        var request = request(path).header("Accept", "application/xml").GET().build();
+        var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        assertProblem(response, 406, path);
+        assertThat(response.headers().firstValue("Accept").orElseThrow())
+                .contains("application/json", "application/*+json");
+        assertThat(json.readTree(response.body()).get("detail").asString()).isEqualTo("No acceptable response format.");
+    }
+
+    @Test
     void unsupportedMediaTypePreservesAcceptedTypes() throws Exception {
         var request = request(LINKS).header("Content-Type", "text/plain")
                 .header("Accept", "application/problem+json")

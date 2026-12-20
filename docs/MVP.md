@@ -142,6 +142,11 @@ For the errors described here both services use RFC 9457
 The type is `about:blank`. Unsupported methods on mapped application
 resources return 405 with `Allow`. A POST to the Link creation endpoint
 with an unsupported media type returns 415 with `Accept`.
+An unsupported response format such as `Accept: application/xml` on a
+JSON operation returns 406 with the same five problem fields and an
+`Accept` header listing supported media types. Negotiation can fail after
+creation. Check the metadata `Location` before repeating a POST because
+another attempt can create a second link.
 The [gateway's own responses](SCALING.md#gateway-errors) can use HTML.
 
 For Link requests, the following rules also apply.

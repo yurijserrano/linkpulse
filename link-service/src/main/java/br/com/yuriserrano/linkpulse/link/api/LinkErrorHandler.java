@@ -12,6 +12,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.TransactionException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -43,6 +44,12 @@ class LinkErrorHandler {
     ResponseEntity<ProblemDetail> methodNotAllowed(HttpRequestMethodNotSupportedException failure) {
         return ResponseEntity.status(failure.getStatusCode()).headers(failure.getHeaders())
                 .body(problem(HttpStatus.METHOD_NOT_ALLOWED, "Method not supported for this resource."));
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    ResponseEntity<ProblemDetail> notAcceptable(HttpMediaTypeNotAcceptableException failure) {
+        return ResponseEntity.status(failure.getStatusCode()).headers(failure.getHeaders())
+                .body(problem(HttpStatus.NOT_ACCEPTABLE, "No acceptable response format."));
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
