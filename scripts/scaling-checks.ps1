@@ -42,7 +42,7 @@ function Assert-Problem([string]$Path, [int]$Status, [string]$Url) {
     $method = if ($Url) { 'POST' } else { 'GET' }
     $r = Complete-GatewayRequest (Start-GatewayRequest $Path $Url $method) $Status
     if ($r.Type -ne 'application/problem+json' -or $r.Data.status -ne $Status -or
-        !$r.Data.detail -or !$r.Data.title -or !$r.Data.instance -or $r.Data.type -ne 'about:blank') {
+        !$r.Data.detail -or !$r.Data.title -or $r.Data.instance -cne $Path -or $r.Data.type -ne 'about:blank') {
         throw "Problem Details contract failed for $Path"
     }
 }
@@ -159,7 +159,8 @@ function Set-Replicas([int]$Count) {
 $proxyStart = Invoke-Docker inspect --format '{{.State.StartedAt}}' $initial.nginx
 Assert-ProxyIdentity
 foreach ($path in '/actuator/health','/actuator/metrics','/api/v1/links/a/b','/internal') {
-    $null = Complete-GatewayRequest (Start-GatewayRequest $path) 404
+    $denied = Complete-GatewayRequest (Start-GatewayRequest $path) 404
+    if ($denied.Type -ne 'text/html') { throw "Expected gateway HTML for $path" }
 }
 Assert-Problem '/api/v1/links' 400 'ftp://example.org'
 Assert-Problem '/api/v1/links/Unknown1' 404

@@ -163,6 +163,13 @@ class LinkApiTests {
     }
 
     @Test
+    void currentlyIgnoresUnknownPropertiesAlongsideAValidUrl() throws Exception {
+        var response = post("{\"url\":\"https://example.org/known\",\"extra\":1}");
+        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat(json.readTree(response.body()).get("url").asString()).isEqualTo("https://example.org/known");
+    }
+
+    @Test
     void unsupportedMethodPreservesAllowedMethods() throws Exception {
         String path = LINKS + "/Unknown1";
         var response = HTTP.send(request(path).DELETE().build(), HttpResponse.BodyHandlers.ofString());

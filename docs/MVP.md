@@ -37,6 +37,12 @@ The gateway keeps application health and metrics endpoints private.
 ## Link metadata
 
 Send JSON to `POST /api/v1/links`, for example `{"url":"https://github.com"}`.
+Clients must use unique property names and send one unambiguous `url`.
+The current REST reader ignores unknown properties and has been observed
+to keep the last repeated `url`. Do not rely on this duplicate handling.
+Strict rejection is deferred. The [event format](REDIRECT_EVENT.md)
+already rejects duplicate keys independently of the REST reader.
+
 Each successful request creates an independent link, even for a repeated
 destination. The 201 response identifies the metadata resource in
 `Location`, for example `http://localhost:8080/api/v1/links/a8F2kP7z`.
@@ -125,6 +131,8 @@ IPv4 and bracketed IPv6 literals are supported. Scoped IPv6, credentials,
 whitespace and empty ports are rejected. Explicit ports must be 1–65535.
 No trimming, rewriting, DNS resolution or destination requests occur.
 Syntax checks cannot establish that a destination is safe or reachable.
+Clients can interpret a numeric host such as `2130706433` as a loopback
+address. LinkPulse preserves the supplied text without resolving it.
 
 ## Application errors
 
@@ -134,6 +142,7 @@ For the errors described here both services use RFC 9457
 The type is `about:blank`. Unsupported methods on mapped application
 resources return 405 with `Allow`. A POST to the Link creation endpoint
 with an unsupported media type returns 415 with `Accept`.
+The [gateway's own responses](SCALING.md#gateway-errors) can use HTML.
 
 For Link requests, the following rules also apply.
 Missing input, malformed JSON and invalid destinations return 400.

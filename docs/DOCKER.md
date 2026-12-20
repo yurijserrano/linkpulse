@@ -72,7 +72,9 @@ docker build -f analytics-service/Dockerfile -t linkpulse-analytics:local .
 The two Dockerfiles pin the [Temurin 21.0.13.1+2 release](https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.13.1%2B2)
 on Ubuntu Noble using the [official JDK and JRE images](https://hub.docker.com/_/eclipse-temurin)
 and their manifest digests. The validated host uses 21.0.2. Both target
-Java 21. Refresh tags and digests together when applying future updates.
+Java 21. Future CI must use a maintained Java 21 patch and record its
+version. The older local runtime is a development constraint. Refresh tags
+and digests together when applying future updates.
 
 The build stage installs unzip so the Linux Wrapper downloads the ZIP
 matching the project's SHA-256. It runs Maven 3.9.16 against the selected
@@ -229,3 +231,17 @@ to keep containers. Use `docker compose down` to remove containers and
 networks while retaining named data volumes, then `docker compose up -d`
 to recreate them. Do not use the volume deletion flag on a stack with
 data you want to keep. Named volumes on one host still require backups.
+
+## Deferred operations
+
+The local stack relies on manual restarts. PostgreSQL and RabbitMQ use
+version tags. Additional digest pinning, automated dependency and image
+scanning, separate migration and runtime roles, narrower RabbitMQ grants
+and network hardening are future work. Selective advisory review does
+not establish that the stack is free of vulnerabilities.
+
+Queue alerts, replay tooling and advanced recovery strategies need
+operational policies before adoption. Revisit a transactional outbox
+only if delivery requirements change. Assess performance and concurrency
+with representative workloads before changing aggregation or moving to
+multi-host orchestration such as Docker Swarm or Kubernetes.
