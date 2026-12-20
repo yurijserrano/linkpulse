@@ -167,7 +167,7 @@ Responses omit rejected values, database diagnostics and stack traces.
 
 ## MVP acceptance checklist
 
-- [ ] Automated tests and manual HTTP checks demonstrate all success and error
+- [x] Automated tests and manual HTTP checks demonstrate all success and error
       cases above, including the exact redirect status and header.
 - [x] Each service owns its PostgreSQL data. Restarting a service preserves
       its records. Neither service reads the other's database.
@@ -180,7 +180,7 @@ Responses omit rejected values, database diagnostics and stack traces.
       messages survive controlled recreation with the same named volumes.
 - [x] Scale each application to two replicas and verify Nginx routes requests
       after scale changes. Verify competing consumers share queue work.
-- [ ] Both services document their APIs with OpenAPI. GitHub Actions runs
+- [x] Both services document their APIs with OpenAPI. GitHub Actions runs
       automated verification. Reproduce the stack from documented steps and
       record manual acceptance before release.
 
