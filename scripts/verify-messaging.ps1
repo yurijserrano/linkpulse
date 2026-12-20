@@ -267,6 +267,11 @@ try {
         $process.Dispose()
     }
     foreach ($id in $containers) { docker stop -t 5 $id | Out-Null }
-    if (docker ps -aq --filter "label=linkpulse.run=$run") { throw "Fixture cleanup incomplete: $run" }
+    # The daemon can still be removing --rm containers when stop returns.
+    Wait-Condition "fixture cleanup for $run" {
+        $remaining = docker ps -aq --filter "label=linkpulse.run=$run"
+        if ($LASTEXITCODE) { throw "Cannot verify fixture cleanup for $run" }
+        !$remaining
+    } 15
     Write-Host "Removed $run fixtures"
 }
