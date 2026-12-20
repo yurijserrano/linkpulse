@@ -151,6 +151,26 @@ class LinkApiTests {
     }
 
     @Test
+    void unsupportedMethodPreservesAllowedMethods() throws Exception {
+        String path = LINKS + "/Unknown1";
+        var response = HTTP.send(request(path).DELETE().build(), HttpResponse.BodyHandlers.ofString());
+        assertProblem(response, 405, path);
+        assertThat(response.headers().firstValue("Allow")).contains("GET");
+    }
+
+    @Test
+    void unsupportedMediaTypePreservesAcceptedTypes() throws Exception {
+        var request = request(LINKS).header("Content-Type", "text/plain")
+                .header("Accept", "application/problem+json")
+                .POST(HttpRequest.BodyPublishers.ofString("private input")).build();
+        var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        assertProblem(response, 415, LINKS);
+        assertThat(response.headers().firstValue("Accept").orElseThrow())
+                .contains("application/json", "application/*+json");
+        assertThat(response.body()).doesNotContain("private input");
+    }
+
+    @Test
     void hidesInternalDatabaseErrors() throws Exception {
         codes.use("bad!");
         var response = post("{\"url\":\"https://example.org/private\"}");

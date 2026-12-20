@@ -100,7 +100,9 @@ class AnalyticsApiTests {
     @Test
     void analyticsResourceDoesNotAcceptEventSubmission() throws Exception {
         var request = request("Blocked1").POST(HttpRequest.BodyPublishers.noBody()).build();
-        assertThat(HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(405);
+        var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        assertProblem(response, 405, "Blocked1", "Method not supported for this resource.");
+        assertThat(response.headers().firstValue("Allow")).contains("GET");
     }
 
     private JsonNode statistics(String code) throws Exception {
@@ -121,7 +123,12 @@ class AnalyticsApiTests {
         JsonNode body = json.readTree(response.body());
         assertThat(body.propertyNames()).containsExactlyInAnyOrder("type", "title", "status", "detail", "instance");
         assertThat(body.get("type").asString()).isEqualTo("about:blank");
-        assertThat(body.get("title").asString()).isEqualTo(status == 400 ? "Bad Request" : "Internal Server Error");
+        assertThat(body.get("title").asString()).isEqualTo(switch (status) {
+            case 400 -> "Bad Request";
+            case 405 -> "Method Not Allowed";
+            case 500 -> "Internal Server Error";
+            default -> throw new AssertionError("Unexpected status " + status);
+        });
         assertThat(body.get("status").asInt()).isEqualTo(status);
         assertThat(body.get("detail").asString()).isEqualTo(detail);
         assertThat(body.get("instance").asString()).isEqualTo(PATH + code);

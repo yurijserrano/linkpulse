@@ -9,14 +9,17 @@ import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.TransactionException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
-@Order(-1) // Handle invalid payloads before Spring Boot's default Problem Details advice.
+@Order(-1) // Apply the LinkPulse contract before the default MVC advice.
 class LinkErrorHandler {
 
     private final HttpServletRequest request;
@@ -34,6 +37,18 @@ class LinkErrorHandler {
     @ExceptionHandler(LinkNotFoundException.class)
     ProblemDetail unknownCode() {
         return problem(HttpStatus.NOT_FOUND, "Short link not found.");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    ResponseEntity<ProblemDetail> methodNotAllowed(HttpRequestMethodNotSupportedException failure) {
+        return ResponseEntity.status(failure.getStatusCode()).headers(failure.getHeaders())
+                .body(problem(HttpStatus.METHOD_NOT_ALLOWED, "Method not supported for this resource."));
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ProblemDetail> unsupportedMediaType(HttpMediaTypeNotSupportedException failure) {
+        return ResponseEntity.status(failure.getStatusCode()).headers(failure.getHeaders())
+                .body(problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Provide a JSON request body."));
     }
 
     @ExceptionHandler({DataAccessException.class, TransactionException.class})

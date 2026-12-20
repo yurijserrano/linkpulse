@@ -107,8 +107,8 @@ a code differing only in case, the result is HTTP 200 with an explicit null:
 
 Codes must contain exactly eight ASCII letters or digits. Malformed code
 segments return 400. Persistence errors return 500 with a generic detail.
-Both use RFC 9457 `application/problem+json` with `type`, `title`, `status`,
-`detail` and `instance`. Analytics has no public event submission route.
+Both use the application error format below. Analytics has no public
+event submission route. POST to the statistics resource returns 405.
 
 ## Destination policy
 
@@ -122,10 +122,16 @@ whitespace and empty ports are rejected. Explicit ports must be 1–65535.
 No trimming, rewriting, DNS resolution or destination requests occur.
 Syntax checks cannot establish that a destination is safe or reachable.
 
-## Link errors
+## Application errors
 
-Link endpoints use RFC 9457 `application/problem+json` with `type`,
-`title`, `status`, `detail` and `instance`. The type is `about:blank`.
+For the errors described here both services use RFC 9457
+`application/problem+json`. LinkPulse explicitly includes `type`,
+`title`, `status`, `detail` and `instance` as a project convention.
+The type is `about:blank`. Unsupported methods on mapped application
+resources return 405 with `Allow`. A POST to the Link creation endpoint
+with an unsupported media type returns 415 with `Accept`.
+
+For Link requests, the following rules also apply.
 Missing input, malformed JSON and invalid destinations return 400.
 Unknown codes return 404. Five consecutive code conflicts return 503.
 An unexpected persistence failure returns 500 with a generic detail.
