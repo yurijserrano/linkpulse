@@ -66,10 +66,18 @@ submit events. HEAD returns the same redirect headers without submitting
 an event. Creating links and reading metadata also produce no events.
 
 The request thread waits for neither broker confirmation nor Analytics.
-Statistics can change before or after the client sees the 302. A routed
-event can wait in the queue while Analytics is offline. If RabbitMQ is
-unavailable, Link can still redirect using its own database. Pending
-events can expire or be lost. No automatic replay fills those gaps.
+Statistics can change before or after the client sees the 302.
+
+- With Analytics stopped, RabbitMQ can retain routed events until a
+  consumer returns and processes them.
+- With Analytics running but its database down, the consumer keeps working.
+  After at most three attempts it rejects an exhausted delivery without
+  requeue. In the tested topology it reaches the dead-letter queue (DLQ).
+  Restoring PostgreSQL does not replay it. The count can stay below the
+  number of successful redirects.
+- With RabbitMQ unavailable, Link can still redirect using its database.
+  New events may never reach the broker. Reconnection enables new sends
+  without reconstructing missed events.
 
 ## Analytics
 

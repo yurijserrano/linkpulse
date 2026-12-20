@@ -258,9 +258,17 @@ registration, duplicates, retries and rejection reasons.
 
 ### Availability and verification
 
-Statistics are eventually consistent. Routed requests can accumulate during
-consumer downtime. Saturation, process termination and broker outages can
-lose requests. Reconnection enables new sends without replaying lost work.
+Statistics are eventually consistent. When all consumers stop, routed
+messages can wait for a consumer to return. Losing database readiness
+does not stop a running listener. It can exhaust all three attempts on
+each delivery and reject it without requeue. With the dead-letter route
+available, the event remains in the DLQ for inspection. Restoring PostgreSQL
+only enables subsequent processing. Any controlled replay must preserve the
+original event ID and occurrence time.
+
+Saturation, process termination and broker outages can lose requests.
+Reconnection enables new sends without replaying lost work. Possible broker
+redelivery and idempotent registration do not guarantee end-to-end delivery.
 There is no exactly-once delivery or guaranteed delivery across failures.
 A transactional outbox remains future work. Both aggregate Actuator health
 checks include RabbitMQ. A DOWN result can coexist with working HTTP routes

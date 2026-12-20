@@ -1,4 +1,4 @@
-# Disposable scaling test only. Read counters by docker exec on the container loopback.
+# Disposable Compose tests only. Read counters by docker exec on the container loopback.
 services:
   link-service:
     environment:

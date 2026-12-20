@@ -115,9 +115,9 @@ pwsh -NoProfile -File scripts/verify-compose.ps1 -Scaling
 
 Both use unique disposable projects and targeted cleanup. The first
 retains the [persistence and outage checks](DOCKER.md#verification-and-shutdown).
-The second adds a test-only Compose file to read Micrometer counters by
+Both use a test-only Compose file to read Micrometer counters by
 container-local curl. No new host ports or gateway paths are added.
-It compares Nginx ID and start time, correlates successful requests with
+The scaling test compares Nginx ID and start time, correlates requests with
 the gateway-network addresses from Docker inspect and checks both peers
 during discovery. After Compose reports healthy containers, read-only
 probes sample both pools for at least five seconds and allow 45 seconds

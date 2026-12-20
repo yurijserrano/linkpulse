@@ -2,8 +2,7 @@
 # Run with pwsh -NoProfile -File scripts/verify-compose.ps1 from the repository root.
 param([switch]$Scaling)
 
-$files = @('-f','compose.yaml')
-if ($Scaling) { $files += '-f','scripts/compose.metrics.yaml' }
+$files = @('-f','compose.yaml','-f','scripts/compose.metrics.yaml')
 
 $ErrorActionPreference = 'Stop'
 $project = 'linkpulse-check-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -77,11 +76,14 @@ function Wait-Gateway {
 }
 
 function Assert-Redirect {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     $response = $client.GetAsync("$gateway/r/$code").GetAwaiter().GetResult()
     try {
-        if ([int]$response.StatusCode -ne 302 -or $response.Headers.Location.OriginalString -cne $destination) {
+        if ([int]$response.StatusCode -ne 302 -or $response.Headers.Location.OriginalString -cne $destination -or
+            !$response.Headers.CacheControl.NoStore) {
             throw 'Unexpected redirect'
         }
+        Write-Host "GET /r/$code 302 Location verified, no-store, $($watch.ElapsedMilliseconds) ms"
     } finally {
         $response.Dispose()
     }
@@ -98,6 +100,7 @@ function Wait-Statistics([int]$Total) {
         $stats = Invoke-RestMethod "$gateway/api/v1/analytics/$code" -TimeoutSec 5
         if ($stats.totalRedirects -gt $Total) { throw 'Unexpected overcount' }
         $stats.code -ceq $code -and $stats.totalRedirects -eq $Total -and
+            'lastRedirectAt' -cin $stats.PSObject.Properties.Name -and
             (($null -eq $stats.lastRedirectAt) -eq ($Total -eq 0))
     }
     Write-Host "$code totalRedirects=$Total"
@@ -235,6 +238,8 @@ try {
     }
     Assert-Health link-service UP
     Assert-Health analytics-service UP
+    . "$PSScriptRoot/database-checks.ps1"
+    Test-AnalyticsDatabaseOutage
     $created = Invoke-RestMethod "$gateway/api/v1/links" -Method Post -ContentType application/json `
         -Body (@{url=$destination} | ConvertTo-Json) -TimeoutSec 5 -StatusCodeVariable status
     $code = $created.code
@@ -288,13 +293,6 @@ try {
     Wait-Statistics 5
     Wait-Queue 0 1
 
-    Invoke-Stack stop analytics-db
-    if ((Get-Health analytics-service '/readiness') -ne 'DOWN' -or (Get-Health analytics-service '/database') -ne 'DOWN' -or
-        (Get-Health analytics-service '/liveness') -ne 'UP' -or (Get-Health analytics-service '/broker') -ne 'UP') {
-        throw 'Unexpected database failure health'
-    }
-    Assert-Health link-service UP
-    Write-Host 'Analytics database offline: Analytics unready but live, Link unaffected'
     $beforeShutdown = Invoke-Stack ps -aq
     Invoke-Stack down
     if (@(Invoke-Docker volume ls -q --filter "label=$label").Count -ne 3) { throw 'Volumes missing' }

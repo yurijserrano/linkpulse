@@ -161,6 +161,15 @@ readiness while it may remain live. Probe status does not guarantee that
 a particular message was delivered. Compose startup conditions provide
 neither continuous reconciliation nor host or broker failover.
 
+Stopping all Analytics processes lets routed messages wait in RabbitMQ.
+Stopping only analytics-db leaves the consumer active. Three failed
+attempts on a transient error exhaust a delivery. Check the main queue
+and its `.dead` queue in RabbitMQ Management. Under the tested conditions
+the latter holds rejected events after the database returns. They are
+absent from statistics until a controlled replay. Investigate the cause
+before any manual replay. Restoring RabbitMQ cannot reconstruct events
+that never reached it.
+
 ## Verification and shutdown
 
 Check gateway availability and internal application health separately.
@@ -184,9 +193,14 @@ pwsh -NoProfile -File scripts/verify-compose.ps1
 
 Run `pwsh -NoProfile -File scripts/verify-compose.ps1 -Scaling` separately
 for the two-replica scenario. Both modes use the gateway for application
-requests and internal access for diagnostics.
+requests and the disposable metrics override for internal diagnostics.
+Normal startup exposes only health endpoints on the application ports.
 
-The default test chooses temporary ports and credentials. It verifies Flyway,
+The default test chooses temporary ports and credentials. On a dedicated
+link it stops analytics-db, verifies three redirects, six retries and
+three distinct rejected messages, then restores the database. It checks
+that only a new redirect increments the count and the same events remain
+in the DLQ. It also checks Flyway,
 network membership, mounts, published ports, link creation and metadata,
 zero initial analytics, a 302 with the exact Location without following
 it, and an eventual count of one. It recreates both applications, stops
