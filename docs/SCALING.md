@@ -79,7 +79,9 @@ supports dynamic resolution since 1.27.3.
 - A failed upstream can be passively excluded after one failure for three
   seconds when other peers exist. This depends on actual requests. There
   are no active upstream health checks. Connect timeout is two seconds,
-  send and read inactivity timeouts are ten seconds each.
+  send and read inactivity timeouts are ten seconds each. The applications
+  separately bound [database connection waits](ARCHITECTURE.md#database-timeouts).
+  Neither layer guarantees a fixed end-to-end response time.
 - `proxy_next_upstream off` avoids automatically repeating a POST or an
   event-producing GET. A caller may observe 502/504 during changes. A
   client retry can create another link or redirect event. HTTP requests

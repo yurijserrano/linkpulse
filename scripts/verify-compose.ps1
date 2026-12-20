@@ -240,6 +240,7 @@ try {
     Assert-Health analytics-service UP
     . "$PSScriptRoot/database-checks.ps1"
     Test-AnalyticsDatabaseOutage
+    Test-LinkDatabaseOutage
     $created = Invoke-RestMethod "$gateway/api/v1/links" -Method Post -ContentType application/json `
         -Body (@{url=$destination} | ConvertTo-Json) -TimeoutSec 5 -StatusCodeVariable status
     $code = $created.code

@@ -140,6 +140,17 @@ supplies a default. Every row represents the single supported event type,
 so no type discriminator is needed. There is no link foreign key or lookup.
 Hibernate validates the mapping. Analytics can start with Link offline.
 
+### Database timeouts
+
+Both services use a 2,000 ms Hikari connection acquisition timeout.
+This bounds the caller's wait for a pool connection. The PostgreSQL
+driver uses a 2 s connect timeout for opening a socket and a 5 s socket
+timeout for reads. Neither value defines a query or transaction deadline.
+The pool can open connections independently of a waiting request.
+Nginx allows 10 s of inactivity between upstream reads. These limits
+do not add up to an overall HTTP deadline. Multiple database operations,
+commit and network delays can all affect the observed duration.
+
 ### Registration and commit boundary
 
 Call `AnalyticsService.register` through the Spring service bean. It runs

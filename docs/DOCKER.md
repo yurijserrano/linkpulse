@@ -170,6 +170,14 @@ absent from statistics until a controlled replay. Investigate the cause
 before any manual replay. Restoring RabbitMQ cannot reconstruct events
 that never reached it.
 
+With links-db stopped in the isolated check, Link stays live and its
+readiness and database probes report DOWN. Link creation, metadata and
+redirect requests return a generic 500 through Nginx while Analytics
+remains available. The [database timeouts](ARCHITECTURE.md#database-timeouts)
+let connection acquisition fail within the probe and proxy budgets in
+this scenario. Other failures can still produce gateway timeouts. A
+client timeout does not tell you whether a write committed.
+
 ## Verification and shutdown
 
 Check gateway availability and internal application health separately.
@@ -200,8 +208,11 @@ The default test chooses temporary ports and credentials. On a dedicated
 link it stops analytics-db, verifies three redirects, six retries and
 three distinct rejected messages, then restores the database. It checks
 that only a new redirect increments the count and the same events remain
-in the DLQ. It also checks Flyway,
-network membership, mounts, published ports, link creation and metadata,
+in the DLQ. It separately stops links-db, checks readiness within four
+seconds and validates all three 500 responses. After recovery it checks
+that the failed creation left no link and the failed redirect added no
+event. The following flow checks Flyway, network membership, mounts,
+published ports, link creation and metadata,
 zero initial analytics, a 302 with the exact Location without following
 it, and an eventual count of one. It recreates both applications, stops
 Analytics, checks three queued events across broker recreation and waits
