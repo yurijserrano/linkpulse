@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="148" viewBox="0 0 144 148"
+     role="img" aria-labelledby="title description">
+  <title id="title">Java</title>
+  <desc id="description">A blue coffee cup with code angle brackets and orange steam, above the word Java.</desc>
+
+  <path d="M100 53h9a11 11 0 0 1 0 22H97" fill="none" stroke="#397DB4" stroke-width="6" stroke-linecap="round"/>
+  <path d="M30 44h74l-5 35a20 20 0 0 1-20 17H55a20 20 0 0 1-20-17Z" fill="#397DB4"/>
+  <path d="m60 59-11 11 11 11m14-22 11 11-11 11" fill="none" stroke="#FFFFFF" stroke-width="4.5"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M57 33c-4-5-3-11 1-16m13 16c9-4 14-12 12-21" fill="none" stroke="#C7662D" stroke-width="5"
+        stroke-linecap="round" transform="translate(-2.5 0)"/>
+
+  <text x="67.65" y="135" text-anchor="middle" fill="#397DB4"
+        font-family="system-ui, Segoe UI, sans-serif" font-size="34" font-weight="700">Java</text>
+</svg>
