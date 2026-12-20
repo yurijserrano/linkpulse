@@ -1,0 +1,274 @@
+openapi: 3.1.0
+info:
+  title: LinkPulse Link Service
+  version: 0.1.0-SNAPSHOT
+  description: |
+    Use application/json for JSON results. Application problems use
+    application/problem+json with five explicit fields by project convention.
+    Unsupported methods reaching MVC on code paths return 405 with Allow
+    set to GET (HEAD is also handled for redirects). Gateway errors can be text/html.
+    See [gateway errors](../docs/SCALING.md#gateway-errors).
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/v1/links:
+    post:
+      operationId: createLink
+      summary: Create a new short link, even for a repeated destination
+      description: Unsupported methods reaching MVC return 405 with Allow set to POST.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateLink' }
+            example:
+              url: 'https://example.org/a%2Fb?q=x%20y#part'
+      responses:
+        '201':
+          description: Link created. Location identifies the metadata resource.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Location: { $ref: '#/components/headers/MetadataLocation' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Link' }
+              examples:
+                created: { $ref: '#/components/examples/Metadata' }
+        '400':
+          description: Missing or malformed input, blank url or invalid destination.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: Provide a valid HTTP or HTTPS destination.
+                instance: /api/v1/links
+        '406':
+          description: Negotiation can fail after creation. Check Location before retrying.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Accept: { $ref: '#/components/headers/JsonTypes' }
+            Location: { $ref: '#/components/headers/MetadataLocation' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: about:blank
+                title: Not Acceptable
+                status: 406
+                detail: No acceptable response format.
+                instance: /api/v1/links
+        '415':
+          description: Unsupported request media type.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Accept: { $ref: '#/components/headers/JsonTypes' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: about:blank
+                title: Unsupported Media Type
+                status: 415
+                detail: Provide a JSON request body.
+                instance: /api/v1/links
+        '500': { $ref: '#/components/responses/PersistenceFailure' }
+        '503':
+          description: Five consecutive code conflicts.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: Could not allocate a short code. Try again later.
+                instance: /api/v1/links
+  /api/v1/links/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      operationId: getLink
+      summary: Retrieve metadata without publishing an event
+      responses:
+        '200':
+          description: Stored link with its configured public short URL.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Link' }
+              examples:
+                created: { $ref: '#/components/examples/Metadata' }
+        '404':
+          description: Unknown or malformed code.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: Short link not found.
+                instance: /api/v1/links/Unknown1
+        '406':
+          description: No acceptable representation for the requested media types.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Accept: { $ref: '#/components/headers/JsonTypes' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: about:blank
+                title: Not Acceptable
+                status: 406
+                detail: No acceptable response format.
+                instance: /api/v1/links/n0QMpGII
+        '500': { $ref: '#/components/responses/PersistenceFailure' }
+  /r/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      operationId: redirect
+      summary: Redirect to the exact stored destination
+      description: |
+        The response is empty. Link submits an asynchronous redirect event
+        on a best-effort basis. A 302 guarantees neither event persistence
+        nor that the client reached the destination.
+      responses:
+        '302': { $ref: '#/components/responses/Redirect' }
+        '404':
+          description: Unknown or malformed code.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: Short link not found.
+                instance: /r/Unknown2
+        '500': { $ref: '#/components/responses/PersistenceFailure' }
+    head:
+      operationId: inspectRedirect
+      summary: Inspect the redirect without publishing an event
+      description: All HEAD responses omit the body, including errors.
+      responses:
+        '302': { $ref: '#/components/responses/Redirect' }
+        '404':
+          description: Unknown or malformed code. No body.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+        '500':
+          description: Persistence failure. No body.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+components:
+  parameters:
+    Code:
+      name: code
+      in: path
+      required: true
+      description: One case-sensitive segment. No matrix suffix, literal or encoded. Query parameters do not change the code.
+      schema: { $ref: '#/components/schemas/Code' }
+      example: n0QMpGII
+  headers:
+    RequestId:
+      description: Correlation ID generated by Nginx when using the gateway.
+      schema: { type: string, pattern: '^[0-9a-f]{32}$' }
+      example: 06baf8e722a3c26690bbdafd45d5614d
+    JsonTypes:
+      description: Supported media types reported by MVC for this negotiation failure.
+      schema: { type: string }
+      example: 'application/json, application/*+json'
+    MetadataLocation:
+      description: Absolute metadata URI built from the configured public base, when created.
+      schema: { type: string, format: uri }
+      example: http://localhost:8080/api/v1/links/n0QMpGII
+  examples:
+    Metadata:
+      value:
+        code: n0QMpGII
+        url: 'https://example.org/a%2Fb?q=x%20y#part'
+        shortUrl: http://localhost:8080/r/n0QMpGII
+        createdAt: '2026-12-20T06:22:13.218657Z'
+  responses:
+    Redirect:
+      description: Empty redirect response.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+        Location:
+          required: true
+          description: Original destination including escapes, query and fragment.
+          schema: { $ref: '#/components/schemas/Destination' }
+          example: 'https://example.org/a%2Fb?q=x%20y#part'
+        Cache-Control:
+          required: true
+          schema: { type: string, const: no-store }
+    PersistenceFailure:
+      description: Persistence failure. The instance is the request path.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Code:
+      type: string
+      pattern: '^[a-zA-Z0-9]{8}$'
+    Destination:
+      type: string
+      format: uri
+      maxLength: 2048
+      pattern: '^[Hh][Tt][Tt][Pp][Ss]?://[!-~]+$'
+      description: |
+        Absolute ASCII HTTP(S) URI with a valid Java server authority.
+        Host required. DNS labels up to 63 characters and name up to 253
+        excluding the trailing dot. IPv4 and unscoped bracketed IPv6 allowed.
+        No user info, whitespace, malformed escapes or empty ports. Explicit
+        ports must be 1–65535. Use Punycode and percent encoding as needed.
+        The service checks syntax without fetching, resolving or rewriting.
+    CreateLink:
+      type: object
+      description: |
+        Clients must use unique property names. Unknown properties are ignored.
+        Strict duplicate rejection is deferred. Never rely on key precedence.
+      required: [url]
+      properties:
+        url: { $ref: '#/components/schemas/Destination' }
+    Link:
+      type: object
+      additionalProperties: false
+      required: [code, url, shortUrl, createdAt]
+      properties:
+        code: { $ref: '#/components/schemas/Code' }
+        url: { $ref: '#/components/schemas/Destination' }
+        shortUrl: { type: string, format: uri }
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC creation instant with optional fractional seconds.
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, detail, instance]
+      properties:
+        type: { type: string, const: 'about:blank' }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance:
+          type: string
+          format: uri-reference
+          description: Request path without the query string.

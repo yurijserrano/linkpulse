@@ -4,7 +4,7 @@ LinkPulse is an original Java backend project for a Docker and Microservices
 bootcamp. The goal is to create short links, resolve them quickly and measure
 redirect requests while keeping analytics processing independent.
 
-**Phase 6** exposes both APIs through one local Nginx gateway in the
+LinkPulse exposes both APIs through one local Nginx gateway in the
 [Compose environment](DOCKER.md). Link
 submits [redirect events](REDIRECT_EVENT.md) asynchronously. Analytics
 records them in its own PostgreSQL database and serves statistics.
@@ -16,11 +16,21 @@ Use `http://localhost:8080` by default. [Gateway and scaling](SCALING.md)
 explains DNS refresh, replica changes and how to verify distribution.
 The gateway keeps application health and metrics endpoints private.
 
+The [Link](../link-service/openapi.yaml) and
+[Analytics](../analytics-service/openapi.yaml) OpenAPI 3.1 contracts
+describe each service through the default gateway. Run
+`pwsh -NoProfile -File scripts/verify-openapi.ps1` with PowerShell 7.5+
+and Docker to lint both files. The pinned Redocly CLI container reads only
+the contracts and rules, with networking disabled after the image pull.
+It checks structure, references, operations and examples. Compare changes
+with the MVC tests and both [gateway checks](SCALING.md#reproducible-verification).
+
 | Request | Expected success | Owner |
 | --- | --- | --- |
 | `POST /api/v1/links` | 201 Created with the generated code and short URL | Link |
 | `GET /api/v1/links/{code}` | 200 OK with link details | Link |
 | `GET /r/{code}` | 302 Found with the stored destination in `Location` | Link |
+| `HEAD /r/{code}` | 302 Found with the same headers and no event | Link |
 | `GET /api/v1/analytics/{code}` | 200 OK with the code, recorded count and latest occurrence | Analytics |
 
 - Accept valid absolute HTTP and HTTPS URLs with a host. Reject missing,
