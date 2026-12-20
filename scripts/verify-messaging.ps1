@@ -49,7 +49,13 @@ function Start-FixtureService([string]$Name, [string]$Database, [string]$Passwor
         "${prefix}_DB_PASSWORD" = $Password
         "${prefix}_SERVICE_PORT" = '0'
     }
-    $process = Start-Process -FilePath "$env:JAVA_HOME/bin/java.exe" -WindowStyle Hidden -PassThru `
+    $java = Join-Path $env:JAVA_HOME 'bin/java'
+    $options = @{}
+    if ($IsWindows) {
+        $java += '.exe'
+        $options.WindowStyle = 'Hidden'
+    }
+    $process = Start-Process -FilePath $java @options -PassThru `
         -ArgumentList @('-jar', "$target/$Name-service-0.1.0-SNAPSHOT.jar", '--server.address=127.0.0.1') `
         -Environment $settings -RedirectStandardOutput $log -RedirectStandardError "$target/$run.err"
     $apps.Add($process)

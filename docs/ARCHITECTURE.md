@@ -287,7 +287,7 @@ and should be interpreted separately from process liveness.
 
 After either full build, with Docker running and JAVA_HOME pointing to JDK
 21, run `pwsh -NoProfile -File scripts/verify-messaging.ps1` from the root
-on Windows with PowerShell 7.5 or newer. The script starts both JARs on
+on Windows or Linux with PowerShell 7.5 or newer. The script starts both JARs on
 loopback, each with a separate temporary PostgreSQL container. It creates
 an isolated management broker and an extra test binding to compare the
 actual event time against the API. Bounded checks cover a backlog before
