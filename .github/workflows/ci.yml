@@ -1,0 +1,92 @@
+name: LinkPulse CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      extended:
+        description: Also verify packaged messaging and replica changes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          check-latest: true
+          cache: maven
+
+      - name: Check runner and Wrapper
+        run: |
+          cat /etc/os-release
+          java -version
+          docker version
+          docker compose version
+          pwsh --version  # Verification scripts enforce #Requires -Version 7.5.
+          test -x ./mvnw
+          ./mvnw --version
+
+      - name: Validate OpenAPI contracts
+        timeout-minutes: 5
+        run: pwsh -NoProfile -File scripts/verify-openapi.ps1 2>&1 | tee openapi.log
+
+      - name: Build and test with Testcontainers
+        timeout-minutes: 15
+        run: ./mvnw --batch-mode --no-transfer-progress clean verify 2>&1 | tee build.log
+
+      - name: Check executable JARs and integration reports
+        run: |
+          for module in link-service analytics-service; do
+            jar="$module/target/$module-0.1.0-SNAPSHOT.jar"
+            manifest=$(unzip -p "$jar" META-INF/MANIFEST.MF)
+            grep -E '^Main-Class: .*JarLauncher' <<< "$manifest"
+            grep '^Start-Class: ' <<< "$manifest"
+          done
+          grep 'Tests run: [1-9].*Failures: 0, Errors: 0, Skipped: 0' link-service/target/surefire-reports/*.RedirectPublicationTests.txt
+          grep 'Tests run: [1-9].*Failures: 0, Errors: 0, Skipped: 0' analytics-service/target/surefire-reports/*.RedirectConsumptionTests.txt
+
+      - name: Verify Docker Compose
+        timeout-minutes: 15
+        run: pwsh -NoProfile -File scripts/verify-compose.ps1 2>&1 | tee compose.log
+
+      - name: Verify packaged messaging
+        if: inputs.extended
+        timeout-minutes: 5
+        run: pwsh -NoProfile -File scripts/verify-messaging.ps1 2>&1 | tee messaging.log
+
+      - name: Verify scaling
+        if: inputs.extended
+        timeout-minutes: 10
+        run: pwsh -NoProfile -File scripts/verify-compose.ps1 -Scaling 2>&1 | tee scaling.log
+
+      - name: Preserve verification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verification-${{ github.run_attempt }}
+          retention-days: 5
+          path: |
+            *-service/target/surefire-reports/*.txt
+            build.log
+            openapi.log
+            compose.log
+            messaging.log
+            scaling.log

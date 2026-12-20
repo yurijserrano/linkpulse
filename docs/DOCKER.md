@@ -72,7 +72,7 @@ docker build -f analytics-service/Dockerfile -t linkpulse-analytics:local .
 The two Dockerfiles pin the [Temurin 21.0.13.1+2 release](https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.13.1%2B2)
 on Ubuntu Noble using the [official JDK and JRE images](https://hub.docker.com/_/eclipse-temurin)
 and their manifest digests. The validated host uses 21.0.2. Both target
-Java 21. Future CI must use a maintained Java 21 patch and record its
+Java 21. CI selects the latest available Temurin 21 patch and logs its
 version. The older local runtime is a development constraint. Refresh tags
 and digests together when applying future updates.
 
@@ -179,6 +179,21 @@ remains available. The [database timeouts](ARCHITECTURE.md#database-timeouts)
 let connection acquisition fail within the probe and proxy budgets in
 this scenario. Other failures can still produce gateway timeouts. A
 client timeout does not tell you whether a write committed.
+
+## Continuous integration
+
+[LinkPulse CI](../.github/workflows/ci.yml) targets Ubuntu 24.04 for
+pushes and pull requests to main and manual runs. It checks Docker,
+Compose and PowerShell 7.5+, validates [both contracts](MVP.md#mvp-http-contract),
+builds with `./mvnw --batch-mode --no-transfer-progress clean verify`,
+checks both executable JARs and runs the default Compose procedure below.
+Testcontainers requires a working Docker daemon before the Maven build.
+
+Select **Run workflow** with **extended** enabled to run the packaged
+messaging and [scaling checks](SCALING.md#reproducible-verification)
+sequentially after the default checks. Inspect the run and its five-day
+artifact for Surefire text reports and step logs. A failed check still
+fails the job when diagnostic collection succeeds.
 
 ## Verification and shutdown
 
