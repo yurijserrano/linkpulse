@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +30,8 @@ import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(PostgresTestConfiguration.class)
+// Other HTTP tests can leave publications in flight, counters and messages in the cached context.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 @Isolated("The return test temporarily unbinds the dedicated test queue")
 class RedirectPublicationTests {
 
@@ -63,26 +66,25 @@ class RedirectPublicationTests {
             assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
             assertThat(response.body()).isEmpty();
             assertThat(count("submitted")).isEqualTo(before);
+            double routedBefore = count("routed");
             Instant start = Instant.now().minusMillis(1);
             assertThat(status(client, "GET", path)).isEqualTo(302);
             Instant end = Instant.now();
             assertThat(count("submitted")).isEqualTo(before + 1);
-            await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
-                var message = rabbit.receive(RedirectTopology.QUEUE);
-                assertThat(message).isNotNull();
-                var properties = message.getMessageProperties();
-                var body = json.readTree(message.getBody());
-                assertThat(body.get("code").asString()).isEqualTo(link.getCode());
-                assertThat(body.get("eventType").asString()).isEqualTo("REDIRECT_REQUESTED");
-                assertThat(body.size()).isEqualTo(4);
-                assertThat(Instant.parse(body.get("occurredAt").asString())).isBetween(start, end);
-                assertThat(UUID.fromString(properties.getMessageId()).toString()).isEqualTo(body.get("eventId").asString());
-                assertThat(properties.getReceivedRoutingKey()).isEqualTo("redirect.requested.v1");
-                assertThat(properties.getReceivedDeliveryMode()).isEqualTo(MessageDeliveryMode.PERSISTENT);
-                assertThat(properties.getContentType()).isEqualTo("application/json");
-                assertThat(properties.getHeaders()).doesNotContainKey("__TypeId__");
-            });
-            await().atMost(Duration.ofSeconds(5)).until(() -> count("routed") > 0);
+            var message = rabbit.receive(RedirectTopology.QUEUE, 8000);
+            assertThat(message).isNotNull();
+            var properties = message.getMessageProperties();
+            var body = json.readTree(message.getBody());
+            assertThat(body.get("code").asString()).isEqualTo(link.getCode());
+            assertThat(body.get("eventType").asString()).isEqualTo("REDIRECT_REQUESTED");
+            assertThat(body.size()).isEqualTo(4);
+            assertThat(Instant.parse(body.get("occurredAt").asString())).isBetween(start, end);
+            assertThat(UUID.fromString(properties.getMessageId()).toString()).isEqualTo(body.get("eventId").asString());
+            assertThat(properties.getReceivedRoutingKey()).isEqualTo("redirect.requested.v1");
+            assertThat(properties.getReceivedDeliveryMode()).isEqualTo(MessageDeliveryMode.PERSISTENT);
+            assertThat(properties.getContentType()).isEqualTo("application/json");
+            assertThat(properties.getHeaders()).doesNotContainKey("__TypeId__");
+            await().atMost(Duration.ofSeconds(5)).until(() -> count("routed") == routedBefore + 1);
         }
     }
 
